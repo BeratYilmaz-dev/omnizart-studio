@@ -76,6 +76,153 @@ describe('Internationalization (i18n) Engine', () => {
     assert.strictEqual(t('engineOnline', {}, 'tr'), 'Motor hazır');
   });
 
+  it('translates multi-instrument mode selector and stage keys in EN and TR', () => {
+    const requiredKeys = [
+      'modeSingle',
+      'modeSingleBadge',
+      'modeSingleDesc',
+      'modeMulti',
+      'modeMultiBadge',
+      'modeMultiDesc',
+      'instrumentPiano',
+      'instrumentDrums',
+      'instrumentVocals',
+      'stageMultiDrums',
+      'stageMultiVocals',
+      'stageMultiKeys',
+      'stageMultiMerge'
+    ];
+
+    requiredKeys.forEach((key) => {
+      assert.ok(translations.en[key], `Missing English key: ${key}`);
+      assert.ok(translations.tr[key], `Missing Turkish key: ${key}`);
+    });
+
+    // Check English translations
+    assert.strictEqual(t('modeSingle', {}, 'en'), 'Single Instrument');
+    assert.strictEqual(t('modeSingleBadge', {}, 'en'), '~1–2 min');
+    assert.strictEqual(t('modeSingleDesc', {}, 'en'), 'Extract Piano, Drums, or Vocals individually');
+    assert.strictEqual(t('modeMulti', {}, 'en'), 'Full Multi-Track Band');
+    assert.strictEqual(t('modeMultiBadge', {}, 'en'), '~5–6 min');
+    assert.strictEqual(t('modeMultiDesc', {}, 'en'), 'Extracts Drums, Vocals, and Keys into a 3-track arrangement');
+    assert.strictEqual(t('instrumentPiano', {}, 'en'), 'Piano');
+    assert.strictEqual(t('instrumentDrums', {}, 'en'), 'Drums');
+    assert.strictEqual(t('instrumentVocals', {}, 'en'), 'Vocals');
+    assert.strictEqual(t('stageMultiDrums', {}, 'en'), 'Transcribing drum patterns & velocity...');
+    assert.strictEqual(t('stageMultiVocals', {}, 'en'), 'Extracting vocal melody contour...');
+    assert.strictEqual(t('stageMultiKeys', {}, 'en'), 'Analyzing harmonic accompaniment...');
+    assert.strictEqual(t('stageMultiMerge', {}, 'en'), 'Assembling 3-track MIDI and stem archive...');
+
+    // Check Turkish translations
+    assert.strictEqual(t('modeSingle', {}, 'tr'), 'Tek Enstrüman');
+    assert.strictEqual(t('modeSingleBadge', {}, 'tr'), '~1–2 dk');
+    assert.strictEqual(t('modeSingleDesc', {}, 'tr'), 'Piyano, Davul veya Vokal parçalarını tekil olarak çıkarın');
+    assert.strictEqual(t('modeMulti', {}, 'tr'), 'Çok Kanallı Grup');
+    assert.strictEqual(t('modeMultiBadge', {}, 'tr'), '~5–6 dk');
+    assert.strictEqual(t('modeMultiDesc', {}, 'tr'), 'Davul, Vokal ve Klavyeyi 3 kanallı düzenleme olarak çıkarır');
+    assert.strictEqual(t('instrumentPiano', {}, 'tr'), 'Piyano');
+    assert.strictEqual(t('instrumentDrums', {}, 'tr'), 'Davul');
+    assert.strictEqual(t('instrumentVocals', {}, 'tr'), 'Vokal');
+    assert.strictEqual(t('stageMultiDrums', {}, 'tr'), 'Davul vuruşları ve tuşe analiz ediliyor...');
+    assert.strictEqual(t('stageMultiVocals', {}, 'tr'), 'Vokal melodi çizgisi çıkarılıyor...');
+    assert.strictEqual(t('stageMultiKeys', {}, 'tr'), 'Armonik eşlik ve piyano partisi çözümleniyor...');
+    assert.strictEqual(t('stageMultiMerge', {}, 'tr'), '3 kanallı MIDI ve kanal arşivi birleştiriliyor...');
+  });
+
+  it('translates multi-track DAW audition and mixer keys in EN and TR', () => {
+    const requiredDawKeys = [
+      'btnDownloadZip',
+      'trackKeys',
+      'trackDrums',
+      'trackVocals',
+      'viewUnified',
+      'viewStacked',
+      'tooltipMute',
+      'tooltipSolo'
+    ];
+
+    requiredDawKeys.forEach((key) => {
+      assert.ok(translations.en[key], `Missing English DAW key: ${key}`);
+      assert.ok(translations.tr[key], `Missing Turkish DAW key: ${key}`);
+    });
+
+    // Check English translations
+    assert.strictEqual(t('btnDownloadZip', {}, 'en'), 'Download Stems (.zip)');
+    assert.strictEqual(t('trackKeys', {}, 'en'), 'Keys');
+    assert.strictEqual(t('trackDrums', {}, 'en'), 'Drums');
+    assert.strictEqual(t('trackVocals', {}, 'en'), 'Vocals');
+    assert.strictEqual(t('viewUnified', {}, 'en'), 'Unified View');
+    assert.strictEqual(t('viewStacked', {}, 'en'), 'Stacked Lanes');
+    assert.strictEqual(t('tooltipMute', {}, 'en'), 'Mute track');
+    assert.strictEqual(t('tooltipSolo', {}, 'en'), 'Solo track');
+
+    // Check Turkish translations
+    assert.strictEqual(t('btnDownloadZip', {}, 'tr'), 'Kanalları İndir (.zip)');
+    assert.strictEqual(t('trackKeys', {}, 'tr'), 'Klavye');
+    assert.strictEqual(t('trackDrums', {}, 'tr'), 'Davul');
+    assert.strictEqual(t('trackVocals', {}, 'tr'), 'Vokal');
+    assert.strictEqual(t('viewUnified', {}, 'tr'), 'Birleşik Görünüm');
+    assert.strictEqual(t('viewStacked', {}, 'tr'), 'Ayrı Kanallar');
+    assert.strictEqual(t('tooltipMute', {}, 'tr'), 'Kanalı sessize al');
+    assert.strictEqual(t('tooltipSolo', {}, 'tr'), 'Kanalı solo yap');
+  });
+
+  it('updates DOM elements with mode picker and stage keys on language change', () => {
+    const mockElements = [
+      {
+        dataset: { i18n: 'modeSingle' },
+        getAttribute: (attr) => (attr === 'data-i18n' ? 'modeSingle' : null),
+        querySelector: () => null,
+        textContent: ''
+      },
+      {
+        dataset: { i18n: 'modeMulti' },
+        getAttribute: (attr) => (attr === 'data-i18n' ? 'modeMulti' : null),
+        querySelector: () => null,
+        textContent: ''
+      },
+      {
+        dataset: { i18n: 'instrumentDrums' },
+        getAttribute: (attr) => (attr === 'data-i18n' ? 'instrumentDrums' : null),
+        querySelector: () => null,
+        textContent: ''
+      },
+      {
+        dataset: { i18n: 'stageMultiMerge' },
+        getAttribute: (attr) => (attr === 'data-i18n' ? 'stageMultiMerge' : null),
+        querySelector: () => null,
+        textContent: ''
+      }
+    ];
+
+    const prevDoc = globalThis.document;
+    try {
+      globalThis.document = {
+        querySelectorAll: (selector) => {
+          if (selector === '[data-i18n]') return mockElements;
+          return [];
+        },
+        documentElement: {
+          setAttribute: () => {}
+        }
+      };
+
+      setLanguage('tr');
+      assert.strictEqual(mockElements[0].textContent, 'Tek Enstrüman');
+      assert.strictEqual(mockElements[1].textContent, 'Çok Kanallı Grup');
+      assert.strictEqual(mockElements[2].textContent, 'Davul');
+      assert.strictEqual(mockElements[3].textContent, '3 kanallı MIDI ve kanal arşivi birleştiriliyor...');
+
+      setLanguage('en');
+      assert.strictEqual(mockElements[0].textContent, 'Single Instrument');
+      assert.strictEqual(mockElements[1].textContent, 'Full Multi-Track Band');
+      assert.strictEqual(mockElements[2].textContent, 'Drums');
+      assert.strictEqual(mockElements[3].textContent, 'Assembling 3-track MIDI and stem archive...');
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
   it('interpolates template parameters in strings', () => {
     const enMeta = t('resultMeta', { model: 'PianoV2', notes: 48 }, 'en');
     assert.strictEqual(enMeta, 'Model: PianoV2 · 48 notes inferred');

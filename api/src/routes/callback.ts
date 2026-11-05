@@ -55,6 +55,8 @@ callbackRouter.post('/:id/callback', async (c) => {
   } else if (payload.status === 'done') {
     await jobRepo.updateStatus(id, 'done', {
       midiStats: payload.midiStats,
+      multiTrackStats: payload.multiTrackStats,
+      trackMode: payload.trackMode,
     });
   } else if (payload.status === 'failed') {
     await jobRepo.updateStatus(id, 'failed', {

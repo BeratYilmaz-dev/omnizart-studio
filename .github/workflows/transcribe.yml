@@ -28,6 +28,11 @@ on:
         required: false
         default: 'Piano'
         type: string
+      zip_put_url:
+        description: 'Presigned R2 PUT URL for output stems ZIP'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   transcribe:
@@ -60,17 +65,23 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           AUDIO_URL: ${{ inputs.audio_url }}
           MIDI_PUT_URL: ${{ inputs.midi_put_url }}
+          ZIP_PUT_URL: ${{ inputs.zip_put_url }}
           CALLBACK_URL: ${{ inputs.callback_url }}
           CALLBACK_TOKEN: ${{ inputs.callback_token }}
           MODEL: ${{ inputs.model }}
         run: |
-          python worker/transcribe_job.py \
-            --job-id "$JOB_ID" \
-            --audio-url "$AUDIO_URL" \
-            --midi-put-url "$MIDI_PUT_URL" \
-            --callback-url "$CALLBACK_URL" \
-            --callback-token "$CALLBACK_TOKEN" \
+          ARGS=(
+            --job-id "$JOB_ID"
+            --audio-url "$AUDIO_URL"
+            --midi-put-url "$MIDI_PUT_URL"
+            --callback-url "$CALLBACK_URL"
+            --callback-token "$CALLBACK_TOKEN"
             --model "$MODEL"
+          )
+          if [ -n "$ZIP_PUT_URL" ]; then
+            ARGS+=(--zip-put-url "$ZIP_PUT_URL")
+          fi
+          python worker/transcribe_job.py "${ARGS[@]}"
 
       - name: Notify failure on runner error
         if: failure()

@@ -7,7 +7,13 @@
 export const MAX_AUDIO_DURATION_SEC = 360; // 6 minutes maximum
 export const MAX_FILE_SIZE_BYTES = 36700160; // 35 MB (35 * 1024 * 1024 bytes)
 
-export const ALLOWED_MODELS = ['Piano', 'PianoV2'] as const;
+export const ALLOWED_MODELS = [
+  'Piano',
+  'PianoV2',
+  'Drum',
+  'Vocal',
+  'MultiTrack'
+] as const;
 export type TranscriptionModel = typeof ALLOWED_MODELS[number];
 
 export const ALLOWED_JOB_STATUSES = [
@@ -31,6 +37,12 @@ export interface MidiStats {
   durationSec?: number;
 }
 
+export interface MultiTrackStats {
+  drums?: MidiStats;
+  vocals?: MidiStats;
+  keys?: MidiStats;
+}
+
 export interface JobRecord {
   id: string;
   status: JobStatus;
@@ -38,6 +50,9 @@ export interface JobRecord {
   audioFilename: string;
   durationSec: number;
   sizeBytes: number;
+  trackMode?: 'single' | 'multitrack';
+  downloadZipUrl?: string | null;
+  multiTrackStats?: MultiTrackStats | null;
   error?: string;
   midiStats?: MidiStats;
   createdAt: number;
@@ -63,8 +78,11 @@ export interface JobStatusResponse {
   jobId: string;
   status: JobStatus;
   stageMessage: string;
+  trackMode?: 'single' | 'multitrack';
   downloadMidiUrl?: string;
+  downloadZipUrl?: string | null;
   midiStats?: MidiStats;
+  multiTrackStats?: MultiTrackStats | null;
   error?: string;
   queuePosition?: number;
   estimatedWaitSec?: number;
@@ -74,6 +92,9 @@ export interface CallbackPayload {
   status: 'running' | 'done' | 'failed';
   error?: string;
   midiStats?: MidiStats;
+  downloadZipUrl?: string;
+  multiTrackStats?: MultiTrackStats;
+  trackMode?: 'single' | 'multitrack';
 }
 
 export interface ValidationResult {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Omnizart — Interactive DAW Preview</title>
+  <title>Omnizart — Interactive Multi-Track DAW Preview</title>
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -69,13 +69,17 @@
       <div id="resultsCard" class="studio-card results-card active">
         <div class="results-topbar">
           <div class="results-heading">
-            <h2 id="resultTrackTitle">Chopin - Nocturne in E-flat Major (Op. 9 No. 2)</h2>
-            <p id="resultTrackMeta">Model: Enhanced · 48 notes inferred</p>
+            <h2 id="resultTrackTitle">Pop Band Arrangement — 3-Stem Multi-Track Audition</h2>
+            <p id="resultTrackMeta">Model: MultiTrack · Keys, Drums & Vocals · 78 notes inferred</p>
           </div>
           <div class="results-actions">
             <button id="downloadMidiBtn" class="btn-primary-pill">
               <i class="fa-solid fa-arrow-down"></i>
               <span data-i18n="btnDownloadMidi">Download MIDI</span>
+            </button>
+            <button id="downloadZipBtn" class="btn-primary-pill btn-stems-zip">
+              <i class="fa-solid fa-file-zipper"></i>
+              <span data-i18n="btnDownloadZip">Download Stems (.zip)</span>
             </button>
             <a href="index.html" class="btn-secondary-pill" style="text-decoration: none;">
               <span data-i18n="btnUploadNewAudio">Upload Audio</span>
@@ -97,6 +101,18 @@
           </div>
 
           <div class="transport-group">
+            <!-- Viewport Switcher -->
+            <div class="view-toggle-group" id="dawViewToggleGroup">
+              <button type="button" class="view-toggle-btn active" id="btnViewUnified" title="Unified View" data-i18n-title="viewUnified">
+                <i class="fa-solid fa-bars-staggered"></i>
+                <span data-i18n="viewUnified">Unified View</span>
+              </button>
+              <button type="button" class="view-toggle-btn" id="btnViewStacked" title="Stacked Lanes" data-i18n-title="viewStacked">
+                <i class="fa-solid fa-layer-group"></i>
+                <span data-i18n="viewStacked">Stacked Lanes</span>
+              </button>
+            </div>
+
             <div class="volume-control">
               <i class="fa-solid fa-volume-high volume-icon"></i>
               <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8">
@@ -104,6 +120,51 @@
             <div class="zoom-group">
               <button id="btnZoomIn" class="btn-transport-tool" title="Zoom in" data-i18n-title="tooltipZoomIn"><i class="fa-solid fa-plus"></i></button>
               <button id="btnZoomOut" class="btn-transport-tool" title="Zoom out" data-i18n-title="tooltipZoomOut"><i class="fa-solid fa-minus"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Track Mixer Strip -->
+        <div id="trackMixerStrip" class="track-mixer-strip">
+          <!-- Keys Track -->
+          <div class="mixer-track-strip" data-track="keys">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator keys"></span>
+              <span class="track-glyph">🎹</span>
+              <span class="track-name" data-i18n="trackKeys">Keys</span>
+              <span class="track-badge" id="badgeKeysCount">36 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="keys" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="keys" title="Solo track" data-i18n-title="tooltipSolo">S</button>
+            </div>
+          </div>
+
+          <!-- Drums Track -->
+          <div class="mixer-track-strip" data-track="drums">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator drums"></span>
+              <span class="track-glyph">🥁</span>
+              <span class="track-name" data-i18n="trackDrums">Drums</span>
+              <span class="track-badge" id="badgeDrumsCount">26 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="drums" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="drums" title="Solo track" data-i18n-title="tooltipSolo">S</button>
+            </div>
+          </div>
+
+          <!-- Vocals Track -->
+          <div class="mixer-track-strip" data-track="vocals">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator vocals"></span>
+              <span class="track-glyph">🎤</span>
+              <span class="track-name" data-i18n="trackVocals">Vocals</span>
+              <span class="track-badge" id="badgeVocalsCount">16 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="vocals" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="vocals" title="Solo track" data-i18n-title="tooltipSolo">S</button>
             </div>
           </div>
         </div>
@@ -118,11 +179,11 @@
           <div class="footer-stats">
             <div class="f-stat">
               <span class="f-stat-label" data-i18n="statNotes">Notes:</span>
-              <span id="statNotesCount" class="f-stat-val">48</span>
+              <span id="statNotesCount" class="f-stat-val">78</span>
             </div>
             <div class="f-stat">
               <span class="f-stat-label" data-i18n="statPitchRange">Pitch Range:</span>
-              <span id="statPitchRange" class="f-stat-val">Eb2 (39) – Bb5 (82)</span>
+              <span id="statPitchRange" class="f-stat-val">C2 (36) – G5 (79)</span>
             </div>
             <div class="f-stat">
               <span class="f-stat-label" data-i18n="statDuration">Duration:</span>
@@ -146,7 +207,7 @@
   <script type="module">
     import { PianoRoll, getNoteName } from './js/pianoroll.js';
     import { StudioSynth } from './js/synth.js';
-    import { initI18n, initTheme } from './js/i18n.js';
+    import { initI18n, initTheme, t } from './js/i18n.js';
 
     function init() {
       const canvas = document.getElementById('pianoRollCanvas');
@@ -164,56 +225,122 @@
       const btnZoomIn = document.getElementById('btnZoomIn');
       const btnZoomOut = document.getElementById('btnZoomOut');
 
-      // Sample Classical Polyphonic Piano Progression (Chopin Op. 9 No. 2 Theme)
-      const rawSample = [
-        { start: 0.0, end: 1.0, pitch: 39, velocity: 85 },
-        { start: 0.5, end: 1.0, pitch: 51, velocity: 70 },
-        { start: 0.5, end: 1.0, pitch: 58, velocity: 68 },
-        { start: 0.5, end: 1.0, pitch: 63, velocity: 72 },
-        { start: 1.0, end: 2.0, pitch: 51, velocity: 68 },
-        { start: 1.0, end: 2.0, pitch: 58, velocity: 65 },
-        { start: 1.0, end: 2.0, pitch: 63, velocity: 70 },
-        { start: 0.0, end: 0.7, pitch: 70, velocity: 90 },
-        { start: 0.7, end: 1.2, pitch: 72, velocity: 88 },
-        { start: 1.2, end: 1.5, pitch: 70, velocity: 85 },
-        { start: 1.5, end: 2.0, pitch: 67, velocity: 92 },
-        { start: 2.0, end: 3.0, pitch: 44, velocity: 82 },
-        { start: 2.5, end: 3.0, pitch: 56, velocity: 70 },
-        { start: 2.5, end: 3.0, pitch: 60, velocity: 68 },
-        { start: 2.5, end: 3.0, pitch: 63, velocity: 70 },
-        { start: 3.0, end: 4.0, pitch: 56, velocity: 65 },
-        { start: 3.0, end: 4.0, pitch: 60, velocity: 67 },
-        { start: 3.0, end: 4.0, pitch: 63, velocity: 69 },
-        { start: 2.0, end: 2.6, pitch: 68, velocity: 88 },
-        { start: 2.6, end: 3.2, pitch: 72, velocity: 92 },
-        { start: 3.2, end: 3.6, pitch: 75, velocity: 95 },
-        { start: 3.6, end: 4.0, pitch: 74, velocity: 90 },
-        { start: 4.0, end: 5.0, pitch: 46, velocity: 84 },
-        { start: 4.5, end: 5.0, pitch: 58, velocity: 70 },
-        { start: 4.5, end: 5.0, pitch: 62, velocity: 70 },
-        { start: 4.5, end: 5.0, pitch: 65, velocity: 72 },
-        { start: 5.0, end: 6.0, pitch: 58, velocity: 68 },
-        { start: 5.0, end: 6.0, pitch: 62, velocity: 68 },
-        { start: 5.0, end: 6.0, pitch: 65, velocity: 70 },
-        { start: 4.0, end: 4.8, pitch: 77, velocity: 96 },
-        { start: 4.8, end: 5.4, pitch: 75, velocity: 92 },
-        { start: 5.4, end: 5.7, pitch: 74, velocity: 90 },
-        { start: 5.7, end: 6.0, pitch: 72, velocity: 88 },
-        { start: 6.0, end: 7.5, pitch: 39, velocity: 90 },
-        { start: 6.2, end: 7.5, pitch: 51, velocity: 75 },
-        { start: 6.2, end: 7.5, pitch: 55, velocity: 75 },
-        { start: 6.2, end: 7.5, pitch: 58, velocity: 78 },
-        { start: 6.2, end: 7.5, pitch: 63, velocity: 82 },
-        { start: 6.0, end: 7.8, pitch: 70, velocity: 95 }
+      const btnViewUnified = document.getElementById('btnViewUnified');
+      const btnViewStacked = document.getElementById('btnViewStacked');
+
+      const trackMixerState = {
+        muted: { keys: false, drums: false, vocals: false },
+        soloed: { keys: false, drums: false, vocals: false }
+      };
+
+      // 1. Multi-Track Preloaded Arrangement: Keys, Drums, Vocals (8 seconds, 120 BPM)
+      // Keys: harmonic progression (Eb, Bb/D, Cm, Ab)
+      const keysNotes = [
+        { start: 0.0, end: 1.0, pitch: 39, velocity: 85, track: 'keys' },
+        { start: 0.5, end: 1.0, pitch: 51, velocity: 70, track: 'keys' },
+        { start: 0.5, end: 1.0, pitch: 58, velocity: 68, track: 'keys' },
+        { start: 0.5, end: 1.0, pitch: 63, velocity: 72, track: 'keys' },
+        { start: 1.0, end: 2.0, pitch: 51, velocity: 68, track: 'keys' },
+        { start: 1.0, end: 2.0, pitch: 58, velocity: 65, track: 'keys' },
+        { start: 1.0, end: 2.0, pitch: 63, velocity: 70, track: 'keys' },
+        { start: 2.0, end: 3.0, pitch: 38, velocity: 82, track: 'keys' },
+        { start: 2.5, end: 3.0, pitch: 50, velocity: 70, track: 'keys' },
+        { start: 2.5, end: 3.0, pitch: 57, velocity: 68, track: 'keys' },
+        { start: 2.5, end: 3.0, pitch: 62, velocity: 70, track: 'keys' },
+        { start: 3.0, end: 4.0, pitch: 50, velocity: 65, track: 'keys' },
+        { start: 3.0, end: 4.0, pitch: 57, velocity: 67, track: 'keys' },
+        { start: 3.0, end: 4.0, pitch: 62, velocity: 69, track: 'keys' },
+        { start: 4.0, end: 5.0, pitch: 36, velocity: 84, track: 'keys' },
+        { start: 4.5, end: 5.0, pitch: 48, velocity: 70, track: 'keys' },
+        { start: 4.5, end: 5.0, pitch: 55, velocity: 70, track: 'keys' },
+        { start: 4.5, end: 5.0, pitch: 60, velocity: 72, track: 'keys' },
+        { start: 5.0, end: 6.0, pitch: 48, velocity: 68, track: 'keys' },
+        { start: 5.0, end: 6.0, pitch: 55, velocity: 68, track: 'keys' },
+        { start: 5.0, end: 6.0, pitch: 60, velocity: 70, track: 'keys' },
+        { start: 6.0, end: 7.0, pitch: 44, velocity: 88, track: 'keys' },
+        { start: 6.5, end: 7.5, pitch: 51, velocity: 75, track: 'keys' },
+        { start: 6.5, end: 7.5, pitch: 56, velocity: 75, track: 'keys' },
+        { start: 6.5, end: 7.5, pitch: 60, velocity: 78, track: 'keys' },
+        { start: 7.0, end: 8.0, pitch: 51, velocity: 72, track: 'keys' },
+        { start: 7.0, end: 8.0, pitch: 56, velocity: 72, track: 'keys' },
+        { start: 7.0, end: 8.0, pitch: 60, velocity: 74, track: 'keys' },
+        { start: 1.5, end: 2.0, pitch: 67, velocity: 80, track: 'keys' },
+        { start: 3.5, end: 4.0, pitch: 65, velocity: 78, track: 'keys' },
+        { start: 5.5, end: 6.0, pitch: 63, velocity: 82, track: 'keys' },
+        { start: 7.5, end: 8.0, pitch: 67, velocity: 85, track: 'keys' },
+        { start: 0.0, end: 0.5, pitch: 63, velocity: 75, track: 'keys' },
+        { start: 2.0, end: 2.5, pitch: 62, velocity: 75, track: 'keys' },
+        { start: 4.0, end: 4.5, pitch: 60, velocity: 75, track: 'keys' },
+        { start: 6.0, end: 6.5, pitch: 56, velocity: 75, track: 'keys' }
       ];
 
-      const sampleNotes = rawSample.map(n => ({
+      // Drums: Tight 120 BPM drum groove (Kick 36, Snare 38, Closed Hi-Hat 42, Open Hi-Hat 46)
+      const drumNotes = [
+        // Bar 1 & 2
+        { start: 0.0, end: 0.25, pitch: 36, velocity: 105, track: 'drums' }, // Kick
+        { start: 0.5, end: 0.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 1.0, end: 1.25, pitch: 38, velocity: 100, track: 'drums' }, // Snare
+        { start: 1.5, end: 1.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 1.75, end: 1.95, pitch: 36, velocity: 90, track: 'drums' }, // Kick
+        { start: 2.0, end: 2.25, pitch: 36, velocity: 105, track: 'drums' }, // Kick
+        { start: 2.5, end: 2.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 3.0, end: 3.25, pitch: 38, velocity: 100, track: 'drums' }, // Snare
+        { start: 3.5, end: 3.85, pitch: 46, velocity: 95, track: 'drums' },  // Open HiHat
+        // Bar 3 & 4
+        { start: 4.0, end: 4.25, pitch: 36, velocity: 105, track: 'drums' }, // Kick
+        { start: 4.5, end: 4.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 5.0, end: 5.25, pitch: 38, velocity: 100, track: 'drums' }, // Snare
+        { start: 5.5, end: 5.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 5.75, end: 5.95, pitch: 36, velocity: 90, track: 'drums' }, // Kick
+        { start: 6.0, end: 6.25, pitch: 36, velocity: 105, track: 'drums' }, // Kick
+        { start: 6.5, end: 6.65, pitch: 42, velocity: 85, track: 'drums' },  // HiHat
+        { start: 7.0, end: 7.25, pitch: 38, velocity: 100, track: 'drums' }, // Snare
+        { start: 7.5, end: 7.85, pitch: 46, velocity: 95, track: 'drums' },  // Open HiHat
+        // Additional Hi-Hat groove 8th notes
+        { start: 0.25, end: 0.40, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 0.75, end: 0.90, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 1.25, end: 1.40, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 2.25, end: 2.40, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 2.75, end: 2.90, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 4.25, end: 4.40, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 4.75, end: 4.90, pitch: 42, velocity: 75, track: 'drums' },
+        { start: 6.25, end: 6.40, pitch: 42, velocity: 75, track: 'drums' }
+      ];
+
+      // Vocals: Expressive vocal melody line with smooth phrasing
+      const vocalNotes = [
+        { start: 0.25, end: 0.9, pitch: 70, velocity: 92, track: 'vocals' }, // Bb4
+        { start: 1.0, end: 1.6, pitch: 72, velocity: 90, track: 'vocals' },  // C5
+        { start: 1.7, end: 2.2, pitch: 75, velocity: 95, track: 'vocals' },  // Eb5
+        { start: 2.3, end: 2.9, pitch: 74, velocity: 90, track: 'vocals' },  // D5
+        { start: 3.0, end: 3.8, pitch: 70, velocity: 94, track: 'vocals' },  // Bb4
+        { start: 4.25, end: 4.9, pitch: 68, velocity: 88, track: 'vocals' }, // Ab4
+        { start: 5.0, end: 5.6, pitch: 70, velocity: 92, track: 'vocals' },  // Bb4
+        { start: 5.7, end: 6.2, pitch: 72, velocity: 95, track: 'vocals' },  // C5
+        { start: 6.3, end: 6.8, pitch: 75, velocity: 96, track: 'vocals' },  // Eb5
+        { start: 6.9, end: 7.8, pitch: 79, velocity: 98, track: 'vocals' },  // G5
+        { start: 0.0, end: 0.2, pitch: 67, velocity: 80, track: 'vocals' },  // G4
+        { start: 1.6, end: 1.7, pitch: 74, velocity: 85, track: 'vocals' },  // D5
+        { start: 2.2, end: 2.3, pitch: 72, velocity: 85, track: 'vocals' },  // C5
+        { start: 4.0, end: 4.2, pitch: 67, velocity: 82, track: 'vocals' },  // G4
+        { start: 5.6, end: 5.7, pitch: 72, velocity: 85, track: 'vocals' },  // C5
+        { start: 6.2, end: 6.3, pitch: 74, velocity: 85, track: 'vocals' }   // D5
+      ];
+
+      const allSampleNotes = [...keysNotes, ...drumNotes, ...vocalNotes].map(n => ({
         ...n,
-        duration: n.end - n.start
+        duration: Number((n.end - n.start).toFixed(2))
       }));
+      allSampleNotes.sort((a, b) => a.start - b.start);
 
       const duration = 8.0;
-      pianoRoll.setNotes(sampleNotes, duration, 36, 84);
+      const tracksObj = {
+        keys: keysNotes,
+        drums: drumNotes,
+        vocals: vocalNotes
+      };
+
+      pianoRoll.setNotes(allSampleNotes, duration, 35, 82, tracksObj);
 
       function formatTime(sec) {
         const m = Math.floor(sec / 60).toString().padStart(2, '0');
@@ -227,88 +354,73 @@
 
       updateTimecode();
 
-      pianoRoll.onSeekCallback = () => {
+      pianoRoll.onSeekCallback = (timeSec) => {
         updateTimecode();
+        if (synth.isPlaying) {
+          synth.stop();
+          synth.playNotes(allSampleNotes, timeSec, (pos) => {
+            pianoRoll.setPlayhead(pos);
+            updateTimecode();
+          }, () => stopPlayback());
+        }
       };
 
-      // Playback loop
-      let isPlaying = false;
-      let animFrameId = null;
-      let lastTimestamp = null;
-      let activeSynthVoices = new Set();
-
+      // Playback Controls
       function startPlayback() {
-        if (pianoRoll.playheadTime >= duration - 0.05) {
+        let startPos = pianoRoll.playheadTime || 0;
+        if (startPos >= duration - 0.05) {
           pianoRoll.setPlayhead(0);
+          startPos = 0;
         }
-        isPlaying = true;
-        btnPlay.classList.add('playing');
+
+        synth.playNotes(allSampleNotes, startPos, (currentTime) => {
+          pianoRoll.setPlayhead(currentTime);
+          updateTimecode();
+        }, () => {
+          stopPlayback();
+        });
+
+        btnPlay.classList.add('primary');
         const icon = btnPlay.querySelector('i');
         if (icon) icon.className = 'fa-solid fa-pause';
-        lastTimestamp = performance.now();
-        animFrameId = requestAnimationFrame(playbackTick);
+        playBtnText.textContent = t('pause');
       }
 
       function pausePlayback() {
-        isPlaying = false;
-        btnPlay.classList.remove('playing');
+        synth.pause();
+        btnPlay.classList.remove('primary');
         const icon = btnPlay.querySelector('i');
         if (icon) icon.className = 'fa-solid fa-play';
-        if (animFrameId) {
-          cancelAnimationFrame(animFrameId);
-          animFrameId = null;
-        }
-        activeSynthVoices.forEach(noteId => synth.noteOff(noteId));
-        activeSynthVoices.clear();
+        playBtnText.textContent = t('play');
       }
 
-      function playbackTick(now) {
-        if (!isPlaying) return;
-        const delta = (now - lastTimestamp) / 1000;
-        lastTimestamp = now;
-
-        const prevTime = pianoRoll.playheadTime;
-        const newTime = prevTime + delta;
-
-        if (newTime >= duration) {
-          pianoRoll.setPlayhead(duration);
-          updateTimecode();
-          pausePlayback();
-          return;
-        }
-
-        pianoRoll.setPlayhead(newTime);
-        updateTimecode();
-
-        sampleNotes.forEach((note, idx) => {
-          if (note.start >= prevTime && note.start < newTime) {
-            synth.noteOn(note.pitch, (note.velocity || 80) / 127, idx);
-            activeSynthVoices.add(idx);
-          }
-          if (note.end >= prevTime && note.end < newTime) {
-            synth.noteOff(idx);
-            activeSynthVoices.delete(idx);
-          }
-        });
-
-        animFrameId = requestAnimationFrame(playbackTick);
+      function stopPlayback() {
+        synth.stop();
+        btnPlay.classList.remove('primary');
+        const icon = btnPlay.querySelector('i');
+        if (icon) icon.className = 'fa-solid fa-play';
+        playBtnText.textContent = t('play');
       }
 
       btnPlay.addEventListener('click', () => {
-        if (isPlaying) pausePlayback();
-        else startPlayback();
+        if (synth.isPlaying) {
+          pausePlayback();
+        } else {
+          startPlayback();
+        }
       });
 
       btnRewind.addEventListener('click', () => {
-        pausePlayback();
+        stopPlayback();
         pianoRoll.setPlayhead(0);
         updateTimecode();
       });
 
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.code === 'Space') {
           e.preventDefault();
-          if (isPlaying) pausePlayback();
+          if (synth.isPlaying) pausePlayback();
           else startPlayback();
         }
       });
@@ -317,12 +429,63 @@
         synth.setMasterVolume(parseFloat(e.target.value));
       });
 
-      btnZoomIn.addEventListener('click', () => {
-        pianoRoll.zoom(1.25);
+      btnZoomIn.addEventListener('click', () => pianoRoll.zoom(1));
+      btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
+
+      // Dual-View Switcher Controls
+      btnViewUnified.addEventListener('click', () => {
+        btnViewUnified.classList.add('active');
+        btnViewStacked.classList.remove('active');
+        pianoRoll.setViewMode('unified');
       });
 
-      btnZoomOut.addEventListener('click', () => {
-        pianoRoll.zoom(0.8);
+      btnViewStacked.addEventListener('click', () => {
+        btnViewStacked.classList.add('active');
+        btnViewUnified.classList.remove('active');
+        pianoRoll.setViewMode('stacked');
+      });
+
+      // Check URL param for initial view mode
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('view') === 'stacked') {
+        btnViewStacked.click();
+      }
+
+      // Mixer Mute / Solo Buttons
+      document.querySelectorAll('.btn-mixer-toggle.btn-mute').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const track = btn.dataset.track;
+          if (!track) return;
+          trackMixerState.muted[track] = !trackMixerState.muted[track];
+          btn.classList.toggle('active', trackMixerState.muted[track]);
+
+          const strip = btn.closest('.mixer-track-strip');
+          if (strip) {
+            strip.classList.toggle('muted', trackMixerState.muted[track]);
+          }
+
+          pianoRoll.setTrackState(trackMixerState);
+          synth.setTrackState(trackMixerState);
+        });
+      });
+
+      document.querySelectorAll('.btn-mixer-toggle.btn-solo').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const track = btn.dataset.track;
+          if (!track) return;
+          trackMixerState.soloed[track] = !trackMixerState.soloed[track];
+          btn.classList.toggle('active', trackMixerState.soloed[track]);
+
+          const strip = btn.closest('.mixer-track-strip');
+          if (strip) {
+            strip.classList.toggle('soloed', trackMixerState.soloed[track]);
+          }
+
+          pianoRoll.setTrackState(trackMixerState);
+          synth.setTrackState(trackMixerState);
+        });
       });
     }
 

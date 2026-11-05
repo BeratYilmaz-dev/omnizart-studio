@@ -1,9 +1,11 @@
 /**
- * Interactive HTML5 Canvas Piano Roll
- * Adapted for Omnizart Studio — High-Performance Zero-Dependency DAW Engine
+ * Interactive HTML5 Canvas Piano Roll & Multi-Track Audition DAW Engine
+ * Supports Unified Piano Roll View & Stacked Lanes View with synchronized playhead,
+ * track-specific color tokens (Keys/Amber, Drums/Coral, Vocals/Cyan),
+ * and real-time Mute/Solo track filtering.
  */
 
-import { parseMidi } from './api-client.js';
+import { parseMidi, isTrackAudible, getTrackForChannel } from './api-client.js';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -15,21 +17,45 @@ export function isBlackKey(midi) {
   return [1, 3, 6, 8, 10].includes(midi % 12);
 }
 
+// Track color palette definitions
+export const TRACK_COLORS = {
+  dark: {
+    keys: { base: '#f59e0b', light: '#fbbf24', border: '#d97706', rgb: '245, 158, 11' },
+    drums: { base: '#f43f5e', light: '#fb7185', border: '#e11d48', rgb: '244, 63, 94' },
+    vocals: { base: '#06b6d4', light: '#22d3ee', border: '#0891b2', rgb: '6, 182, 212' }
+  },
+  light: {
+    keys: { base: '#d97706', light: '#b45309', border: '#92400e', rgb: '217, 119, 6' },
+    drums: { base: '#e11d48', light: '#be123c', border: '#9f1239', rgb: '225, 29, 72' },
+    vocals: { base: '#0891b2', light: '#0e7490', border: '#155e75', rgb: '8, 145, 178' }
+  }
+};
+
 export class PianoRoll {
   constructor(canvas, options = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.notes = [];
+    this.tracks = { keys: [], vocals: [], drums: [] };
     this.duration = 10;
     this.playheadTime = 0;
     this.showPitchBends = false;
     this.bpm = options.bpm || 120;
     this.timeSignature = options.timeSignature || '4/4';
 
+    // Viewport Mode: 'unified' | 'stacked'
+    this.viewMode = options.viewMode || 'unified';
+
+    // Track state: muted & soloed
+    this.trackState = {
+      muted: {},
+      soloed: {}
+    };
+
     // Layout & Viewport config
     this.pixelsPerSecond = 140;
     this.noteHeight = 18;
-    this.keyWidth = 56;
+    this.keyWidth = 60;
     this.rulerHeight = 28;
     this.scrollX = 0;
     this.minMidi = 48; // C3
@@ -64,6 +90,31 @@ export class PianoRoll {
     this.render();
   }
 
+  /**
+   * Switch between Unified Roll and Stacked Lanes views.
+   * Preserves playhead time, playback state, and zoom level.
+   * @param {'unified'|'stacked'} mode
+   */
+  setViewMode(mode) {
+    const next = mode === 'stacked' ? 'stacked' : 'unified';
+    if (this.viewMode === next) return;
+    this.viewMode = next;
+    this.resize();
+  }
+
+  /**
+   * Update active mute/solo state for tracks.
+   * @param {{ muted?: object, soloed?: object }} trackState
+   */
+  setTrackState(trackState) {
+    this.trackState = trackState || { muted: {}, soloed: {} };
+    this.render();
+  }
+
+  isTrackAudible(track) {
+    return isTrackAudible(track || 'keys', this.trackState);
+  }
+
   getMeterInfo() {
     const parts = (this.timeSignature || '4/4').split('/');
     const num = Math.max(1, parseInt(parts[0], 10) || 4);
@@ -89,17 +140,30 @@ export class PianoRoll {
   loadSource(source, totalDuration) {
     if (source instanceof ArrayBuffer) {
       const parsed = parseMidi(source);
-      this.setNotes(parsed.notes, parsed.duration, parsed.minPitch, parsed.maxPitch);
+      this.setNotes(parsed.notes, parsed.duration, parsed.minPitch, parsed.maxPitch, parsed.tracks);
       return parsed;
     } else if (Array.isArray(source)) {
       this.setNotes(source, totalDuration);
-      return { notes: source, duration: totalDuration || this.duration };
+      return { notes: source, duration: totalDuration || this.duration, tracks: this.tracks };
     }
   }
 
-  setNotes(notes, totalDuration, minPitch, maxPitch) {
+  setNotes(notes, totalDuration, minPitch, maxPitch, tracks = null) {
     this.notes = notes || [];
     this.duration = Math.max(1.0, totalDuration || 10.0);
+
+    if (tracks && tracks.keys && tracks.vocals && tracks.drums) {
+      this.tracks = tracks;
+    } else {
+      this.tracks = { keys: [], vocals: [], drums: [] };
+      for (const n of this.notes) {
+        const trk = n.track || getTrackForChannel(n.channel);
+        n.track = trk;
+        if (trk === 'drums') this.tracks.drums.push(n);
+        else if (trk === 'vocals') this.tracks.vocals.push(n);
+        else this.tracks.keys.push(n);
+      }
+    }
 
     if (this.notes.length > 0) {
       const minP = this.notes.reduce((min, n) => (n.pitch < min ? n.pitch : min), this.notes[0].pitch);
@@ -125,9 +189,16 @@ export class PianoRoll {
     const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
     const rect = this.canvas.getBoundingClientRect();
     this.width = rect.width || 800;
-    const totalKeys = (this.maxMidi - this.minMidi + 1);
-    const reqH = this.rulerHeight + (totalKeys * this.noteHeight);
-    const containerHeight = Math.max(rect.height || 420, reqH);
+
+    let containerHeight;
+    if (this.viewMode === 'stacked') {
+      // 3 lanes of at least 150px each + ruler
+      containerHeight = Math.max(rect.height || 480, 480);
+    } else {
+      const totalKeys = (this.maxMidi - this.minMidi + 1);
+      const reqH = this.rulerHeight + (totalKeys * this.noteHeight);
+      containerHeight = Math.max(rect.height || 420, reqH);
+    }
 
     this.canvas.width = this.width * dpr;
     this.canvas.height = containerHeight * dpr;
@@ -159,6 +230,7 @@ export class PianoRoll {
   }
 
   zoomVertical(delta) {
+    if (this.viewMode === 'stacked') return;
     const factor = delta > 0 ? 1.2 : 0.85;
     this.noteHeight = Math.max(12, Math.min(36, Math.round(this.noteHeight * factor)));
     this.resize();
@@ -175,8 +247,7 @@ export class PianoRoll {
       this.isPanning = false;
     });
 
-    // Touch events for mobile scrub and navigation
-    const touchProxy = (t) => ({ clientX: t.clientX, clientY: t.clientY, preventDefault: () => {} });
+    const touchProxy = (t) => ({ clientX: t.clientX, clientY: t.clientY, button: 0 });
 
     this.canvas.addEventListener('touchstart', (e) => {
       if (e.touches.length === 1) {
@@ -215,12 +286,21 @@ export class PianoRoll {
     const { x, y } = this.getCanvasCoords(e);
     this.lastMouseX = x;
 
-    // Piano key clicked
+    // Piano key or Lane Header clicked on the left strip
     if (x < this.keyWidth) {
-      if (y > this.rulerHeight) {
-        const pitch = this.yToMidi(y);
-        if (pitch !== null && this.synth) {
-          this.synth.triggerNote(pitch, 90, 0.4);
+      if (y > this.rulerHeight && this.synth) {
+        if (this.viewMode === 'stacked') {
+          // Audition sound for clicked lane
+          const laneHeight = (this.height - this.rulerHeight) / 3;
+          const laneIdx = Math.floor((y - this.rulerHeight) / laneHeight);
+          const track = laneIdx === 1 ? 'drums' : (laneIdx === 2 ? 'vocals' : 'keys');
+          const samplePitch = track === 'drums' ? 36 : (track === 'vocals' ? 67 : 60);
+          this.synth.triggerNote(samplePitch, 95, 0.4, track);
+        } else {
+          const pitch = this.yToMidi(y);
+          if (pitch !== null) {
+            this.synth.triggerNote(pitch, 90, 0.4, 'keys');
+          }
         }
       }
       return;
@@ -233,12 +313,17 @@ export class PianoRoll {
       return;
     }
 
-    // Note clicked -> preview note
+    // Note clicked -> audition and select
     const clickedNote = this.findNoteAt(x, y);
     if (clickedNote) {
       this.selectedNote = clickedNote;
       if (this.synth) {
-        this.synth.triggerNote(clickedNote.pitch, clickedNote.velocity || 80, 0.45);
+        this.synth.triggerNote(
+          clickedNote.pitch,
+          clickedNote.velocity || 80,
+          0.45,
+          clickedNote.track || 'keys'
+        );
       }
       if (this.onNoteSelectCallback) {
         this.onNoteSelectCallback(clickedNote);
@@ -316,10 +401,28 @@ export class PianoRoll {
   findNoteAt(x, y) {
     if (x < this.keyWidth || y < this.rulerHeight) return null;
     const time = (x - this.keyWidth + this.scrollX) / this.pixelsPerSecond;
+    const timePad = Math.max(0.08, 12 / this.pixelsPerSecond);
+
+    // In Stacked Lanes mode, locate note within respective lane
+    if (this.viewMode === 'stacked') {
+      const laneHeight = (this.height - this.rulerHeight) / 3;
+      const laneIdx = Math.floor((y - this.rulerHeight) / laneHeight);
+      const laneTrack = laneIdx === 1 ? 'drums' : (laneIdx === 2 ? 'vocals' : 'keys');
+      const laneNotes = this.tracks[laneTrack] || [];
+
+      for (let i = laneNotes.length - 1; i >= 0; i--) {
+        const n = laneNotes[i];
+        if (time >= (n.start - timePad) && time <= (Math.max(n.end, n.start + timePad) + timePad)) {
+          return n;
+        }
+      }
+      return null;
+    }
+
+    // Unified Roll mode: pitch-based lookup
     const midi = this.yToMidi(y);
     if (midi === null) return null;
 
-    const timePad = Math.max(0.08, 12 / this.pixelsPerSecond);
     const yOffset = (y - this.rulerHeight) % this.noteHeight;
 
     for (let i = this.notes.length - 1; i >= 0; i--) {
@@ -335,10 +438,23 @@ export class PianoRoll {
   }
 
   render() {
-    const { ctx, width: w, height: h } = this;
+    const { width: w, height: h } = this;
     if (!w || !h) return;
-    ctx.clearRect(0, 0, w, h);
     const isLight = (this.theme === 'light');
+
+    if (this.viewMode === 'stacked') {
+      this.renderStackedLanes(isLight);
+    } else {
+      this.renderUnifiedRoll(isLight);
+    }
+  }
+
+  // ==========================================
+  // VIEWPORT 1: UNIFIED ROLL VIEW
+  // ==========================================
+  renderUnifiedRoll(isLight) {
+    const { ctx, width: w, height: h } = this;
+    ctx.clearRect(0, 0, w, h);
 
     // 1. Background pitch rows
     for (let midi = this.maxMidi; midi >= this.minMidi; midi--) {
@@ -359,10 +475,258 @@ export class PianoRoll {
       ctx.stroke();
     }
 
-    // 2. Vertical musical grid (measures & beats)
+    // 2. Vertical musical grid
+    this.renderVerticalGrid(isLight);
+
+    // 3. Render all active unmuted/muted notes with instrument color tokens
+    this.renderUnifiedNotes(isLight);
+
+    // 4. Render piano keys, ruler, playhead, and tooltip
+    this.renderPianoKeys(isLight);
+    this.renderRuler(isLight);
+    this.renderPlayhead(isLight);
+
+    if (this.hoveredNote) {
+      this.renderTooltip(this.hoveredNote, isLight);
+    }
+  }
+
+  renderUnifiedNotes(isLight) {
+    const ctx = this.ctx;
+    const pal = isLight ? TRACK_COLORS.light : TRACK_COLORS.dark;
+
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      if (note.pitch < this.minMidi || note.pitch > this.maxMidi) continue;
+
+      const x = this.timeToX(note.start);
+      const noteW = Math.max(3, (note.duration || (note.end - note.start)) * this.pixelsPerSecond);
+      const y = this.midiToY(note.pitch);
+      if (x + noteW < this.keyWidth || x > this.width) continue;
+
+      const isSel = this.selectedNote === note;
+      const isHov = this.hoveredNote === note;
+      const track = note.track || 'keys';
+      const isAudible = this.isTrackAudible(track);
+      const trackColors = pal[track] || pal.keys;
+      const velRatio = Math.max(0.3, (note.velocity || 80) / 127);
+
+      if (!isAudible) {
+        // Silenced / muted notes rendered subtly dimmed
+        ctx.fillStyle = `rgba(${trackColors.rgb}, 0.18)`;
+      } else if (isSel) {
+        ctx.fillStyle = '#ef4444';
+      } else if (isHov) {
+        ctx.fillStyle = trackColors.light;
+      } else {
+        ctx.fillStyle = `rgba(${trackColors.rgb}, ${0.72 + velRatio * 0.28})`;
+      }
+
+      const drawX = Math.max(this.keyWidth, x);
+      const drawW = Math.max(6, ((x < this.keyWidth) ? (x + noteW - this.keyWidth) : noteW) - 1);
+
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(drawX, y + 1, drawW, this.noteHeight - 2, 2);
+      } else {
+        ctx.rect(drawX, y + 1, drawW, this.noteHeight - 2);
+      }
+      ctx.fill();
+
+      ctx.strokeStyle = !isAudible
+        ? `rgba(${trackColors.rgb}, 0.25)`
+        : (isSel || isHov ? '#ffffff' : 'rgba(0, 0, 0, 0.4)');
+      ctx.lineWidth = isSel ? 2 : (isHov ? 1.5 : 0.8);
+      ctx.stroke();
+
+      if (drawW > 18 && isAudible) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.min(10, this.noteHeight - 5)}px 'JetBrains Mono', monospace`;
+        ctx.fillText(getNoteName(note.pitch), drawX + 3, y + this.noteHeight - 4);
+      }
+    }
+  }
+
+  // ==========================================
+  // VIEWPORT 2: STACKED LANES VIEW
+  // ==========================================
+  renderStackedLanes(isLight) {
+    const { ctx, width: w, height: h, rulerHeight: rh, keyWidth: kw } = this;
+    ctx.clearRect(0, 0, w, h);
+
+    const laneHeight = Math.floor((h - rh) / 3);
+    const lanes = [
+      { id: 'keys', glyph: '🎹', title: 'Keys', track: 'keys', notes: this.tracks.keys },
+      { id: 'drums', glyph: '🥁', title: 'Drums', track: 'drums', notes: this.tracks.drums },
+      { id: 'vocals', glyph: '🎤', title: 'Vocals', track: 'vocals', notes: this.tracks.vocals }
+    ];
+
+    // 1. Lane backgrounds & borders
+    lanes.forEach((lane, idx) => {
+      const top = rh + (idx * laneHeight);
+      const isAudible = this.isTrackAudible(lane.track);
+
+      ctx.fillStyle = isLight
+        ? (idx % 2 === 0 ? '#ffffff' : '#f8fafc')
+        : (idx % 2 === 0 ? '#11141a' : '#0c0e12');
+      ctx.fillRect(kw, top, w - kw, laneHeight);
+
+      if (!isAudible) {
+        ctx.fillStyle = isLight ? 'rgba(235, 240, 245, 0.65)' : 'rgba(7, 9, 12, 0.65)';
+        ctx.fillRect(kw, top, w - kw, laneHeight);
+      }
+
+      // Horizontal subtle guide line inside lane
+      ctx.strokeStyle = isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(kw, top + laneHeight / 2);
+      ctx.lineTo(w, top + laneHeight / 2);
+      ctx.stroke();
+
+      // Lane bottom divider
+      ctx.strokeStyle = isLight ? '#cbd5e1' : '#262d3a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, top + laneHeight);
+      ctx.lineTo(w, top + laneHeight);
+      ctx.stroke();
+    });
+
+    // 2. Vertical musical grid lines across all lanes
+    this.renderVerticalGrid(isLight);
+
+    // 3. Render notes inside each lane
+    lanes.forEach((lane, idx) => {
+      const top = rh + (idx * laneHeight);
+      const isAudible = this.isTrackAudible(lane.track);
+      this.renderLaneNotes(lane, top, laneHeight, isLight, isAudible);
+    });
+
+    // 4. Render lane headers on left
+    lanes.forEach((lane, idx) => {
+      const top = rh + (idx * laneHeight);
+      const isAudible = this.isTrackAudible(lane.track);
+      this.renderLaneHeader(lane, top, laneHeight, isLight, isAudible);
+    });
+
+    // 5. Top ruler & playhead
+    this.renderRuler(isLight);
+    this.renderPlayhead(isLight);
+
+    if (this.hoveredNote) {
+      this.renderTooltip(this.hoveredNote, isLight);
+    }
+  }
+
+  renderLaneHeader(lane, top, laneHeight, isLight, isAudible) {
+    const { ctx, keyWidth: kw } = this;
+    const pal = isLight ? TRACK_COLORS.light : TRACK_COLORS.dark;
+    const colorObj = pal[lane.track] || pal.keys;
+
+    // Header container
+    ctx.fillStyle = isLight ? '#f1f5f9' : '#141822';
+    ctx.fillRect(0, top, kw, laneHeight);
+
+    // Colored left edge accent bar
+    ctx.fillStyle = colorObj.base;
+    ctx.fillRect(0, top, 4, laneHeight);
+
+    // Track glyph
+    ctx.font = '16px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(lane.glyph, kw / 2, top + (laneHeight / 2) - 6);
+
+    // Track label
+    ctx.fillStyle = isAudible
+      ? (isLight ? '#0f172a' : '#f8fafc')
+      : (isLight ? '#94a3b8' : '#64748b');
+    ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(lane.title, kw / 2, top + (laneHeight / 2) + 12);
+
+    ctx.textAlign = 'left';
+
+    // Vertical right border for header
+    ctx.strokeStyle = isLight ? '#cbd5e1' : '#262d3a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(kw, top);
+    ctx.lineTo(kw, top + laneHeight);
+    ctx.stroke();
+  }
+
+  renderLaneNotes(lane, top, laneHeight, isLight, isAudible) {
+    const { ctx, keyWidth: kw, width: w } = this;
+    const notes = lane.notes || [];
+    if (!notes.length) return;
+
+    const pal = isLight ? TRACK_COLORS.light : TRACK_COLORS.dark;
+    const colorObj = pal[lane.track] || pal.keys;
+
+    let minP = 48;
+    let maxP = 72;
+    if (lane.track === 'drums') {
+      minP = 35;
+      maxP = 51;
+    } else {
+      minP = notes.reduce((m, n) => (n.pitch < m ? n.pitch : m), notes[0].pitch);
+      maxP = notes.reduce((m, n) => (n.pitch > m ? n.pitch : m), notes[0].pitch);
+    }
+    const pitchSpan = Math.max(12, maxP - minP);
+    const pad = 12;
+
+    for (let i = 0; i < notes.length; i++) {
+      const note = notes[i];
+      const x = this.timeToX(note.start);
+      const noteW = Math.max(3, (note.duration || (note.end - note.start)) * this.pixelsPerSecond);
+      if (x + noteW < kw || x > w) continue;
+
+      const pClamped = Math.max(minP, Math.min(maxP, note.pitch));
+      const rel = (maxP - pClamped) / pitchSpan;
+      const noteY = top + pad + (rel * (laneHeight - (pad * 2) - 10));
+      const noteH = Math.max(5, Math.min(12, (laneHeight - (pad * 2)) / 14));
+
+      const isSel = this.selectedNote === note;
+      const isHov = this.hoveredNote === note;
+      const velRatio = Math.max(0.3, (note.velocity || 80) / 127);
+
+      if (!isAudible) {
+        ctx.fillStyle = `rgba(${colorObj.rgb}, 0.18)`;
+      } else if (isSel) {
+        ctx.fillStyle = '#ef4444';
+      } else if (isHov) {
+        ctx.fillStyle = colorObj.light;
+      } else {
+        ctx.fillStyle = `rgba(${colorObj.rgb}, ${0.75 + velRatio * 0.25})`;
+      }
+
+      const drawX = Math.max(kw, x);
+      const drawW = Math.max(5, ((x < kw) ? (x + noteW - kw) : noteW) - 1);
+
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(drawX, noteY, drawW, noteH, 2);
+      } else {
+        ctx.rect(drawX, noteY, drawW, noteH);
+      }
+      ctx.fill();
+
+      ctx.strokeStyle = !isAudible
+        ? `rgba(${colorObj.rgb}, 0.25)`
+        : (isSel || isHov ? '#ffffff' : 'rgba(0, 0, 0, 0.4)');
+      ctx.lineWidth = isSel ? 1.8 : (isHov ? 1.4 : 0.8);
+      ctx.stroke();
+    }
+  }
+
+  // ==========================================
+  // SHARED RENDERING COMPONENTS
+  // ==========================================
+  renderVerticalGrid(isLight) {
+    const { ctx, width: w, height: h, rulerHeight: rh, keyWidth: kw } = this;
     const meter = this.getMeterInfo();
     const vStart = Math.max(0, (this.scrollX - 20) / this.pixelsPerSecond);
-    const vEnd = (this.scrollX + w - this.keyWidth + 20) / this.pixelsPerSecond;
+    const vEnd = (this.scrollX + w - kw + 20) / this.pixelsPerSecond;
 
     const { barSec, unitSec } = meter;
     const barPx = barSec * this.pixelsPerSecond;
@@ -376,11 +740,11 @@ export class PianoRoll {
       const barStartTime = m * barSec;
       const xBar = this.timeToX(barStartTime);
 
-      if (xBar >= this.keyWidth && xBar <= w && (m % barStep === 0)) {
+      if (xBar >= kw && xBar <= w && (m % barStep === 0)) {
         ctx.strokeStyle = isLight ? '#cbd5e1' : '#384152';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(xBar, this.rulerHeight);
+        ctx.moveTo(xBar, rh);
         ctx.lineTo(xBar, h);
         ctx.stroke();
       }
@@ -389,68 +753,15 @@ export class PianoRoll {
         for (let b = 1; b < meter.num; b++) {
           const beatTime = barStartTime + (b * unitSec);
           const xBeat = this.timeToX(beatTime);
-          if (xBeat >= this.keyWidth && xBeat <= w) {
+          if (xBeat >= kw && xBeat <= w) {
             ctx.strokeStyle = isLight ? '#eef2f7' : '#1a1d25';
             ctx.lineWidth = 0.6;
             ctx.beginPath();
-            ctx.moveTo(xBeat, this.rulerHeight);
+            ctx.moveTo(xBeat, rh);
             ctx.lineTo(xBeat, h);
             ctx.stroke();
           }
         }
-      }
-    }
-
-    // 3. Render notes, piano keys, ruler, and playhead
-    this.renderNotes(isLight);
-    this.renderPianoKeys(isLight);
-    this.renderRuler(isLight);
-    this.renderPlayhead(isLight);
-    if (this.hoveredNote) {
-      this.renderTooltip(this.hoveredNote, isLight);
-    }
-  }
-
-  renderNotes(isLight) {
-    const ctx = this.ctx;
-    for (let i = 0; i < this.notes.length; i++) {
-      const note = this.notes[i];
-      if (note.pitch < this.minMidi || note.pitch > this.maxMidi) continue;
-
-      const x = this.timeToX(note.start);
-      const noteW = Math.max(3, (note.duration || (note.end - note.start)) * this.pixelsPerSecond);
-      const y = this.midiToY(note.pitch);
-      if (x + noteW < this.keyWidth || x > this.width) continue;
-
-      const isSel = this.selectedNote === note;
-      const isHov = this.hoveredNote === note;
-      const velRatio = Math.max(0.3, (note.velocity || 80) / 127);
-
-      ctx.fillStyle = isSel
-        ? '#ef4444'
-        : (isHov
-          ? (isLight ? '#d97706' : '#fbbf24')
-          : (isLight ? `rgba(217, 119, 6, ${0.8 + velRatio * 0.2})` : `rgba(245, 158, 11, ${0.75 + velRatio * 0.25})`));
-
-      const drawX = Math.max(this.keyWidth, x);
-      const drawW = Math.max(6, ((x < this.keyWidth) ? (x + noteW - this.keyWidth) : noteW) - 1);
-
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') {
-        ctx.roundRect(drawX, y + 1, drawW, this.noteHeight - 2, 2);
-      } else {
-        ctx.rect(drawX, y + 1, drawW, this.noteHeight - 2);
-      }
-      ctx.fill();
-
-      ctx.strokeStyle = (isSel || isHov) ? '#ffffff' : 'rgba(0, 0, 0, 0.35)';
-      ctx.lineWidth = isSel ? 2 : (isHov ? 1.5 : 0.8);
-      ctx.stroke();
-
-      if (drawW > 18) {
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `700 ${Math.min(10, this.noteHeight - 5)}px 'JetBrains Mono', monospace`;
-        ctx.fillText(getNoteName(note.pitch), drawX + 3, y + this.noteHeight - 4);
       }
     }
   }
@@ -480,7 +791,7 @@ export class PianoRoll {
         ctx.font = `600 ${Math.min(9, this.noteHeight - 6)}px 'JetBrains Mono', monospace`;
         ctx.fillText(
           getNoteName(midi),
-          isBlack ? 3 : w - 22,
+          isBlack ? 3 : w - 24,
           y + this.noteHeight - (this.noteHeight > 16 ? 5 : 3)
         );
       }
@@ -581,35 +892,36 @@ export class PianoRoll {
   renderTooltip(note, isLight) {
     const ctx = this.ctx;
     const x = Math.min(this.width - 170, Math.max(this.keyWidth + 10, this.timeToX(note.start)));
-    const y = Math.max(this.rulerHeight + 8, this.midiToY(note.pitch) - 54);
+    const y = Math.max(this.rulerHeight + 8, Math.min(this.height - 58, (this.viewMode === 'stacked' ? 50 : this.midiToY(note.pitch) - 54)));
     const freq = (440 * Math.pow(2, (note.pitch - 69) / 12)).toFixed(1);
+    const track = note.track || 'keys';
 
     ctx.fillStyle = isLight ? '#ffffff' : '#181b22';
     ctx.strokeStyle = isLight ? '#cbd5e1' : '#38bdf8';
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(x, y, 160, 48, 4);
+      ctx.roundRect(x, y, 165, 52, 4);
     } else {
-      ctx.rect(x, y, 160, 48);
+      ctx.rect(x, y, 165, 52);
     }
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = isLight ? '#0f172a' : '#f1f3f7';
     ctx.font = '600 11px "Inter", sans-serif';
-    ctx.fillText(`${getNoteName(note.pitch)} · ${freq} Hz`, x + 8, y + 16);
+    ctx.fillText(`${getNoteName(note.pitch)} (${track}) · ${freq} Hz`, x + 8, y + 16);
 
     ctx.fillStyle = isLight ? '#64748b' : '#8b94a5';
     ctx.font = '10px "JetBrains Mono", monospace';
     const dur = note.duration || (note.end - note.start);
-    ctx.fillText(`${note.start.toFixed(2)}s — ${(note.end || (note.start + dur)).toFixed(2)}s (${dur.toFixed(2)}s)`, x + 8, y + 30);
-    ctx.fillText(`Velocity: ${note.velocity || 80}`, x + 8, y + 42);
+    ctx.fillText(`${note.start.toFixed(2)}s — ${(note.end || (note.start + dur)).toFixed(2)}s (${dur.toFixed(2)}s)`, x + 8, y + 32);
+    ctx.fillText(`Velocity: ${note.velocity || 80}`, x + 8, y + 45);
   }
 }
 
 if (typeof window !== 'undefined') {
   window.PianoRoll = PianoRoll;
   window.getNoteName = getNoteName;
+  window.TRACK_COLORS = TRACK_COLORS;
 }
-

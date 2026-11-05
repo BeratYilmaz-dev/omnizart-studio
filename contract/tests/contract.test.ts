@@ -25,8 +25,11 @@ describe('Contract Validation', () => {
       assert.strictEqual(MAX_FILE_SIZE_BYTES, 36700160);
     });
 
-    it('defines allowed models verbatim as Piano and PianoV2', () => {
-      assert.deepStrictEqual([...ALLOWED_MODELS], ['Piano', 'PianoV2']);
+    it('defines allowed models verbatim as Piano, PianoV2, Drum, Vocal, and MultiTrack', () => {
+      assert.deepStrictEqual(
+        [...ALLOWED_MODELS],
+        ['Piano', 'PianoV2', 'Drum', 'Vocal', 'MultiTrack']
+      );
     });
 
     it('defines allowed job statuses verbatim', () => {
@@ -84,6 +87,42 @@ describe('Contract Validation', () => {
         durationSec: 180,
         model: 'PianoV2',
         turnstileToken: 'valid-turnstile-token'
+      };
+      const res = validateCreateJobRequest(valid);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid job request with Drum model', () => {
+      const valid = {
+        filename: 'drums.wav',
+        sizeBytes: 1000,
+        durationSec: 60,
+        model: 'Drum',
+        turnstileToken: 'tok'
+      };
+      const res = validateCreateJobRequest(valid);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid job request with Vocal model', () => {
+      const valid = {
+        filename: 'vocals.wav',
+        sizeBytes: 1000,
+        durationSec: 60,
+        model: 'Vocal',
+        turnstileToken: 'tok'
+      };
+      const res = validateCreateJobRequest(valid);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid job request with MultiTrack model', () => {
+      const valid = {
+        filename: 'full-song.wav',
+        sizeBytes: 1000,
+        durationSec: 60,
+        model: 'MultiTrack',
+        turnstileToken: 'tok'
       };
       const res = validateCreateJobRequest(valid);
       assert.strictEqual(res.valid, true);
@@ -220,6 +259,62 @@ describe('Contract Validation', () => {
       assert.strictEqual(res.valid, true);
     });
 
+    it('accepts valid done status with downloadZipUrl and multiTrackStats', () => {
+      const payload = {
+        status: 'done',
+        downloadZipUrl: 'https://storage.local/jobs/123/all-stems.zip',
+        multiTrackStats: {
+          drums: { totalNotes: 140, durationSec: 60 },
+          vocals: { totalNotes: 85, durationSec: 58 },
+          keys: { totalNotes: 320, durationSec: 60 }
+        }
+      };
+      const res = validateCallbackPayload(payload);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid done status with partial multiTrackStats', () => {
+      const payload = {
+        status: 'done',
+        multiTrackStats: {
+          drums: { totalNotes: 140 }
+        }
+      };
+      const res = validateCallbackPayload(payload);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('rejects invalid downloadZipUrl in callback payload', () => {
+      const invalid = {
+        status: 'done',
+        downloadZipUrl: 12345
+      };
+      const res = validateCallbackPayload(invalid);
+      assert.strictEqual(res.valid, false);
+      assert.match(res.error || '', /downloadZipUrl/i);
+    });
+
+    it('rejects invalid multiTrackStats in callback payload', () => {
+      assert.strictEqual(
+        validateCallbackPayload({ status: 'done', multiTrackStats: 'not-an-object' }).valid,
+        false
+      );
+      assert.strictEqual(
+        validateCallbackPayload({
+          status: 'done',
+          multiTrackStats: { drums: { totalNotes: -5 } }
+        }).valid,
+        false
+      );
+      assert.strictEqual(
+        validateCallbackPayload({
+          status: 'done',
+          multiTrackStats: { drums: 'invalid' }
+        }).valid,
+        false
+      );
+    });
+
     it('accepts valid failed status with error message', () => {
       const payload = {
         status: 'failed',
@@ -284,7 +379,7 @@ describe('Contract Validation', () => {
       // Verify enum constraints in schema
       assert.deepStrictEqual(
         schema.definitions.TranscriptionModel.enum,
-        ['Piano', 'PianoV2']
+        ['Piano', 'PianoV2', 'Drum', 'Vocal', 'MultiTrack']
       );
       assert.deepStrictEqual(
         schema.definitions.JobStatus.enum,

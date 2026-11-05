@@ -11,7 +11,9 @@ import {
   createJob,
   notifyUploaded,
   pollJobStatus,
-  parseMidi
+  parseMidi,
+  isTrackAudible,
+  filterAudibleNotes
 } from '../js/api-client.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -124,6 +126,31 @@ describe('API Client & Polling Loop', () => {
     assert.strictEqual(sentBody.filename, 'test.mp3');
     assert.strictEqual(sentBody.model, 'PianoV2');
     assert.strictEqual(resp.jobId, 'job-12345');
+  });
+
+  it('createJob supports MultiTrack, Drum, and Vocal models', async () => {
+    const modelsToTest = ['MultiTrack', 'Drum', 'Vocal', 'Piano'];
+
+    for (const model of modelsToTest) {
+      let sentBody = null;
+      const mockFetch = async (_url, opts) => {
+        sentBody = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({ jobId: `job-${model}` })
+        };
+      };
+
+      const resp = await createJob({
+        filename: `${model.toLowerCase()}.wav`,
+        sizeBytes: 1000000,
+        durationSec: 60,
+        model
+      }, mockFetch);
+
+      assert.strictEqual(sentBody.model, model);
+      assert.strictEqual(resp.jobId, `job-${model}`);
+    }
   });
 
   it('notifyUploaded sends POST notification', async () => {
@@ -288,6 +315,125 @@ describe('Browser MIDI Parser', () => {
   it('throws descriptive error on invalid MIDI header', () => {
     const invalidBuf = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
     assert.throws(() => parseMidi(invalidBuf), /invalid midi/i);
+  });
+
+  it('parses multi-channel MIDI separating notes by track (keys, vocals, drums)', () => {
+    // Construct a multi-channel format 0 MIDI binary:
+    // Header: MThd, length 6, format 0, 1 track, 480 ticks/quarter
+    const header = [
+      0x4D, 0x54, 0x68, 0x64, // 'MThd'
+      0x00, 0x00, 0x00, 0x06, // length 6
+      0x00, 0x00,             // format 0
+      0x00, 0x01,             // 1 track
+      0x01, 0xE0              // 480 ticks/quarter
+    ];
+
+    // Events:
+    // delta 0: Note On ch 0 (Keys), pitch 60 (C4), vel 64
+    // delta 0: Note On ch 1 (Vocals), pitch 67 (G4), vel 80
+    // delta 0: Note On ch 9 (Drums), pitch 36 (Kick), vel 100
+    // delta 240 (0x81, 0x70): Note Off ch 0, pitch 60, vel 0
+    // delta 0: Note Off ch 1, pitch 67, vel 0
+    // delta 0: Note Off ch 9, pitch 36, vel 0
+    // delta 0: End of Track (FF 2F 00)
+    const trackEvents = [
+      0x00, 0x90, 0x3C, 0x40,       // delta 0, note on ch 0, pitch 60, vel 64
+      0x00, 0x91, 0x43, 0x50,       // delta 0, note on ch 1, pitch 67, vel 80
+      0x00, 0x99, 0x24, 0x64,       // delta 0, note on ch 9, pitch 36, vel 100
+      0x81, 0x70, 0x80, 0x3C, 0x00, // delta 240, note off ch 0, pitch 60
+      0x00, 0x81, 0x43, 0x00,       // delta 0, note off ch 1, pitch 67
+      0x00, 0x89, 0x24, 0x00,       // delta 0, note off ch 9, pitch 36
+      0x00, 0xFF, 0x2F, 0x00        // delta 0, End of track
+    ];
+
+    const trackHeader = [
+      0x4D, 0x54, 0x72, 0x6B, // 'MTrk'
+      (trackEvents.length >> 24) & 0xFF,
+      (trackEvents.length >> 16) & 0xFF,
+      (trackEvents.length >> 8) & 0xFF,
+      trackEvents.length & 0xFF
+    ];
+
+    const fullMidi = new Uint8Array([...header, ...trackHeader, ...trackEvents]);
+    const parsed = parseMidi(fullMidi.buffer);
+
+    assert.strictEqual(parsed.notes.length, 3, 'Should parse 3 notes across 3 channels');
+    assert.ok(parsed.tracks, 'Should return tracks object');
+    assert.ok(Array.isArray(parsed.tracks.keys), 'tracks.keys should be an array');
+    assert.ok(Array.isArray(parsed.tracks.vocals), 'tracks.vocals should be an array');
+    assert.ok(Array.isArray(parsed.tracks.drums), 'tracks.drums should be an array');
+
+    assert.strictEqual(parsed.tracks.keys.length, 1);
+    assert.strictEqual(parsed.tracks.vocals.length, 1);
+    assert.strictEqual(parsed.tracks.drums.length, 1);
+
+    // Verify track assignments on notes
+    assert.strictEqual(parsed.tracks.keys[0].track, 'keys');
+    assert.strictEqual(parsed.tracks.keys[0].channel, 0);
+    assert.strictEqual(parsed.tracks.keys[0].pitch, 60);
+
+    assert.strictEqual(parsed.tracks.vocals[0].track, 'vocals');
+    assert.strictEqual(parsed.tracks.vocals[0].channel, 1);
+    assert.strictEqual(parsed.tracks.vocals[0].pitch, 67);
+
+    assert.strictEqual(parsed.tracks.drums[0].track, 'drums');
+    assert.strictEqual(parsed.tracks.drums[0].channel, 9);
+    assert.strictEqual(parsed.tracks.drums[0].pitch, 36);
+  });
+});
+
+describe('DAW Track Mixer & Mute/Solo Filtering Logic', () => {
+  it('correctly reports all tracks audible when neither muted nor soloed', () => {
+    const state = { muted: {}, soloed: {} };
+    assert.strictEqual(isTrackAudible('keys', state), true);
+    assert.strictEqual(isTrackAudible('drums', state), true);
+    assert.strictEqual(isTrackAudible('vocals', state), true);
+  });
+
+  it('silences muted track when no tracks are soloed', () => {
+    const state = { muted: { drums: true }, soloed: {} };
+    assert.strictEqual(isTrackAudible('keys', state), true);
+    assert.strictEqual(isTrackAudible('vocals', state), true);
+    assert.strictEqual(isTrackAudible('drums', state), false);
+  });
+
+  it('only plays soloed tracks and mutes all others', () => {
+    const state = { muted: {}, soloed: { vocals: true } };
+    assert.strictEqual(isTrackAudible('vocals', state), true);
+    assert.strictEqual(isTrackAudible('keys', state), false);
+    assert.strictEqual(isTrackAudible('drums', state), false);
+  });
+
+  it('permits multiple tracks to be soloed simultaneously', () => {
+    const state = { muted: {}, soloed: { keys: true, drums: true } };
+    assert.strictEqual(isTrackAudible('keys', state), true);
+    assert.strictEqual(isTrackAudible('drums', state), true);
+    assert.strictEqual(isTrackAudible('vocals', state), false);
+  });
+
+  it('silences a track if it is both soloed and muted', () => {
+    const state = { muted: { drums: true }, soloed: { keys: true, drums: true } };
+    assert.strictEqual(isTrackAudible('keys', state), true);
+    assert.strictEqual(isTrackAudible('drums', state), false);
+    assert.strictEqual(isTrackAudible('vocals', state), false);
+  });
+
+  it('filterAudibleNotes filters note list according to active track state', () => {
+    const notes = [
+      { pitch: 60, track: 'keys', start: 0, end: 1 },
+      { pitch: 67, track: 'vocals', start: 0, end: 1 },
+      { pitch: 36, track: 'drums', start: 0, end: 1 }
+    ];
+
+    const soloVocalState = { muted: {}, soloed: { vocals: true } };
+    const filtered = filterAudibleNotes(notes, soloVocalState);
+    assert.strictEqual(filtered.length, 1);
+    assert.strictEqual(filtered[0].track, 'vocals');
+
+    const muteDrumsState = { muted: { drums: true }, soloed: {} };
+    const filteredNoDrums = filterAudibleNotes(notes, muteDrumsState);
+    assert.strictEqual(filteredNoDrums.length, 2);
+    assert.deepStrictEqual(filteredNoDrums.map(n => n.track), ['keys', 'vocals']);
   });
 });
 

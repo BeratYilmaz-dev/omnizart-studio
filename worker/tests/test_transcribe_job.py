@@ -506,3 +506,316 @@ def test_cli_main_success(tmp_path, monkeypatch):
             model="Piano",
             scratch_dir=str(tmp_path),
         )
+
+
+def test_run_transcription_drum_docker(tmp_path):
+    audio_path = tmp_path / "input.wav"
+    audio_path.write_bytes(b"RIFF dummy wav data")
+    expected_mid = tmp_path / "input.mid"
+
+    def mock_subprocess_run(cmd, check=True, capture_output=True, text=True, timeout=None):
+        assert "docker" in cmd[0]
+        assert "drum" in cmd
+        assert "transcribe" in cmd
+        assert "--model-path" not in cmd
+        expected_mid.write_bytes(b"MThd dummy midi")
+        mock_proc = MagicMock()
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        return mock_proc
+
+    with patch("shutil.which", side_effect=lambda x: "/usr/bin/docker" if x == "docker" else None):
+        with patch("subprocess.run", side_effect=mock_subprocess_run):
+            mid = run_transcription(audio_path, tmp_path, model="Drum")
+            assert mid == expected_mid
+
+
+def test_run_transcription_vocal_docker(tmp_path):
+    audio_path = tmp_path / "input.wav"
+    audio_path.write_bytes(b"RIFF dummy wav data")
+    expected_mid = tmp_path / "input.mid"
+
+    def mock_subprocess_run(cmd, check=True, capture_output=True, text=True, timeout=None):
+        assert "docker" in cmd[0]
+        assert "vocal" in cmd
+        assert "transcribe" in cmd
+        assert "--model-path" not in cmd
+        expected_mid.write_bytes(b"MThd dummy midi")
+        mock_proc = MagicMock()
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        return mock_proc
+
+    with patch("shutil.which", side_effect=lambda x: "/usr/bin/docker" if x == "docker" else None):
+        with patch("subprocess.run", side_effect=mock_subprocess_run):
+            mid = run_transcription(audio_path, tmp_path, model="Vocal")
+            assert mid == expected_mid
+
+
+def test_run_transcription_drum_cli(tmp_path):
+    audio_path = tmp_path / "input.wav"
+    audio_path.write_bytes(b"RIFF dummy wav data")
+    expected_mid = tmp_path / "input.mid"
+
+    def mock_subprocess_run(cmd, check=True, capture_output=True, text=True, timeout=None):
+        assert "omnizart" in cmd[0]
+        assert "drum" in cmd
+        assert "transcribe" in cmd
+        expected_mid.write_bytes(b"MThd dummy midi")
+        mock_proc = MagicMock()
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        return mock_proc
+
+    with patch("shutil.which", side_effect=lambda x: "/usr/local/bin/omnizart" if x == "omnizart" else None):
+        with patch("subprocess.run", side_effect=mock_subprocess_run):
+            mid = run_transcription(audio_path, tmp_path, model="Drum")
+            assert mid == expected_mid
+
+
+def test_run_transcription_vocal_cli(tmp_path):
+    audio_path = tmp_path / "input.wav"
+    audio_path.write_bytes(b"RIFF dummy wav data")
+    expected_mid = tmp_path / "input.mid"
+
+    def mock_subprocess_run(cmd, check=True, capture_output=True, text=True, timeout=None):
+        assert "omnizart" in cmd[0]
+        assert "vocal" in cmd
+        assert "transcribe" in cmd
+        expected_mid.write_bytes(b"MThd dummy midi")
+        mock_proc = MagicMock()
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        return mock_proc
+
+    with patch("shutil.which", side_effect=lambda x: "/usr/local/bin/omnizart" if x == "omnizart" else None):
+        with patch("subprocess.run", side_effect=mock_subprocess_run):
+            mid = run_transcription(audio_path, tmp_path, model="Vocal")
+            assert mid == expected_mid
+
+
+def test_pipeline_multitrack_success(tmp_path):
+    callback_calls = []
+    put_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def mock_put(url, data=None, headers=None, timeout=None):
+        put_calls.append({"url": url, "data": data, "headers": headers})
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    drum_mid = tmp_path / "drum.mid"
+    vocal_mid = tmp_path / "vocal.mid"
+    music_mid = tmp_path / "music.mid"
+    create_test_midi(drum_mid, notes_pitches=(36, 38))
+    create_test_midi(vocal_mid, notes_pitches=(65, 67))
+    create_test_midi(music_mid, notes_pitches=(60, 64))
+
+    def fake_run_transcription(audio_path, out_dir, model=None):
+        if model == "Drum":
+            return drum_mid
+        elif model == "Vocal":
+            return vocal_mid
+        elif model == "Pop":
+            return music_mid
+        raise ValueError(f"Unexpected model: {model}")
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("requests.put", side_effect=mock_put):
+            with patch("transcribe_job.download_audio"):
+                with patch("transcribe_job.run_transcription", side_effect=fake_run_transcription):
+                    code = run_pipeline(
+                        job_id="job-multi",
+                        audio_url="https://r2.example.com/audio.wav",
+                        midi_put_url="https://r2.example.com/multitrack.mid",
+                        callback_url="https://api.example.com/callback",
+                        callback_token="secret-token",
+                        model="MultiTrack",
+                        scratch_dir=str(tmp_path),
+                        zip_put_url="https://r2.example.com/stems.zip",
+                    )
+
+    assert code == 0
+    assert len(callback_calls) == 2
+    assert callback_calls[0] == {"status": "running"}
+
+    done_cb = callback_calls[1]
+    assert done_cb["status"] == "done"
+    assert done_cb["trackMode"] == "multitrack"
+    assert "midiStats" in done_cb
+    assert done_cb["midiStats"]["totalNotes"] == 6  # 2 + 2 + 2
+    assert "multiTrackStats" in done_cb
+    assert done_cb["multiTrackStats"]["drums"]["totalNotes"] == 2
+    assert done_cb["multiTrackStats"]["vocals"]["totalNotes"] == 2
+    assert done_cb["multiTrackStats"]["keys"]["totalNotes"] == 2
+
+    assert len(put_calls) == 2
+    put_urls = [p["url"] for p in put_calls]
+    assert "https://r2.example.com/multitrack.mid" in put_urls
+    assert "https://r2.example.com/stems.zip" in put_urls
+
+    midi_put = next(p for p in put_calls if p["url"] == "https://r2.example.com/multitrack.mid")
+    assert midi_put["headers"]["Content-Type"] == "audio/midi"
+
+    zip_put = next(p for p in put_calls if p["url"] == "https://r2.example.com/stems.zip")
+    assert zip_put["headers"]["Content-Type"] == "application/zip"
+
+
+def test_pipeline_multitrack_without_zip_put_url(tmp_path):
+    callback_calls = []
+    put_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def mock_put(url, data=None, headers=None, timeout=None):
+        put_calls.append({"url": url, "data": data, "headers": headers})
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    music_mid = tmp_path / "music.mid"
+    create_test_midi(music_mid, notes_pitches=(60, 64))
+
+    def fake_run_transcription(audio_path, out_dir, model=None):
+        if model == "Drum":
+            raise Exception("No drums in track")
+        elif model == "Vocal":
+            raise Exception("No vocals in track")
+        elif model == "Pop":
+            return music_mid
+        raise ValueError(f"Unexpected model: {model}")
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("requests.put", side_effect=mock_put):
+            with patch("transcribe_job.download_audio"):
+                with patch("transcribe_job.run_transcription", side_effect=fake_run_transcription):
+                    code = run_pipeline(
+                        job_id="job-multi-nozip",
+                        audio_url="https://r2.example.com/audio.wav",
+                        midi_put_url="https://r2.example.com/multitrack.mid",
+                        callback_url="https://api.example.com/callback",
+                        callback_token="secret-token",
+                        model="MultiTrack",
+                        scratch_dir=str(tmp_path),
+                        zip_put_url=None,
+                    )
+
+    assert code == 0
+    done_cb = callback_calls[1]
+    assert done_cb["status"] == "done"
+    assert done_cb["trackMode"] == "multitrack"
+    assert done_cb["multiTrackStats"]["keys"]["totalNotes"] == 2
+    assert done_cb["multiTrackStats"]["drums"]["totalNotes"] == 0
+    assert done_cb["multiTrackStats"]["vocals"]["totalNotes"] == 0
+
+    # Only MIDI was uploaded, not zip
+    assert len(put_calls) == 1
+    assert put_calls[0]["url"] == "https://r2.example.com/multitrack.mid"
+
+
+def test_cli_main_with_zip_put_url(tmp_path, monkeypatch):
+    test_args = [
+        "transcribe_job.py",
+        "--job-id", "job-cli-zip",
+        "--audio-url", "https://r2.example.com/in.wav",
+        "--midi-put-url", "https://r2.example.com/out.mid",
+        "--callback-url", "https://api.example.com/cb",
+        "--callback-token", "tok",
+        "--model", "MultiTrack",
+        "--scratch-dir", str(tmp_path),
+        "--zip-put-url", "https://r2.example.com/stems.zip",
+    ]
+    monkeypatch.setattr(sys, "argv", test_args)
+
+    with patch("transcribe_job.run_pipeline", return_value=0) as mock_pipe:
+        ret = main()
+        assert ret == 0
+        mock_pipe.assert_called_once_with(
+            job_id="job-cli-zip",
+            audio_url="https://r2.example.com/in.wav",
+            midi_put_url="https://r2.example.com/out.mid",
+            callback_url="https://api.example.com/cb",
+            callback_token="tok",
+            model="MultiTrack",
+            scratch_dir=str(tmp_path),
+            zip_put_url="https://r2.example.com/stems.zip",
+        )
+
+
+def test_pipeline_single_track_drum_success(tmp_path):
+    callback_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    drum_mid = tmp_path / "drum.mid"
+    create_test_midi(drum_mid, notes_pitches=(36, 38))
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("requests.put"):
+            with patch("transcribe_job.download_audio"):
+                with patch("transcribe_job.run_transcription", return_value=drum_mid):
+                    code = run_pipeline(
+                        job_id="job-drum-single",
+                        audio_url="https://r2.example.com/audio.wav",
+                        midi_put_url="https://r2.example.com/output.mid",
+                        callback_url="https://api.example.com/callback",
+                        callback_token="secret-token",
+                        model="Drum",
+                        scratch_dir=str(tmp_path),
+                    )
+
+    assert code == 0
+    assert callback_calls[1]["status"] == "done"
+    assert callback_calls[1]["trackMode"] == "single"
+    assert callback_calls[1]["midiStats"]["totalNotes"] == 2
+
+
+def test_pipeline_multitrack_all_passes_fail(tmp_path):
+    callback_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def fail_transcription(audio_path, out_dir, model=None):
+        raise Exception(f"{model} failed")
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("transcribe_job.download_audio"):
+            with patch("transcribe_job.run_transcription", side_effect=fail_transcription):
+                code = run_pipeline(
+                    job_id="job-multi-all-fail",
+                    audio_url="https://r2.example.com/audio.wav",
+                    midi_put_url="https://r2.example.com/output.mid",
+                    callback_url="https://api.example.com/callback",
+                    callback_token="secret-token",
+                    model="MultiTrack",
+                    scratch_dir=str(tmp_path),
+                )
+
+    assert code != 0
+    assert callback_calls[-1]["status"] == "failed"
+    assert "No notes detected across any stem" in callback_calls[-1]["error"]
+

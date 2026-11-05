@@ -214,6 +214,14 @@ jobsRouter.post('/:id/uploaded', async (c) => {
     'audio/midi'
   );
 
+  let zipPutUrl: string | undefined = undefined;
+  if (job.model === 'MultiTrack') {
+    zipPutUrl = await r2Service.createPresignedUploadUrl(
+      `stems/${id}.zip`,
+      'application/zip'
+    );
+  }
+
   // Compute callback URL
   const reqUrl = new URL(c.req.url);
   const apiBaseUrl = c.env?.API_BASE_URL || `${reqUrl.protocol}//${reqUrl.host}`;
@@ -225,6 +233,7 @@ jobsRouter.post('/:id/uploaded', async (c) => {
       jobId: id,
       audioUrl,
       midiPutUrl,
+      ...(zipPutUrl ? { zipPutUrl } : {}),
       callbackUrl,
       callbackToken,
       model: job.model,
@@ -260,12 +269,23 @@ jobsRouter.get('/:id', async (c) => {
     const downloadMidiUrl = await r2Service.createPresignedDownloadUrl(
       `midi/${id}.mid`
     );
+    let downloadZipUrl: string | undefined = undefined;
+    if (job.model === 'MultiTrack' || job.trackMode === 'multitrack') {
+      downloadZipUrl = await r2Service.createPresignedDownloadUrl(
+        `stems/${id}.zip`
+      );
+    }
+    const trackMode = job.trackMode || (job.model === 'MultiTrack' ? 'multitrack' : 'single');
+
     const res: JobStatusResponse = {
       jobId: job.id,
       status: 'done',
       stageMessage: 'Transcription complete',
       downloadMidiUrl,
+      ...(downloadZipUrl ? { downloadZipUrl } : {}),
       midiStats: job.midiStats,
+      ...(job.multiTrackStats ? { multiTrackStats: job.multiTrackStats } : {}),
+      trackMode,
     };
     return c.json(res, 200);
   }

@@ -119,7 +119,7 @@ export async function validateAudioFile(file, options = {}) {
  * @param {string} params.filename
  * @param {number} params.sizeBytes
  * @param {number} params.durationSec
- * @param {'Piano'|'PianoV2'} [params.model='Piano']
+ * @param {'Piano'|'PianoV2'|'Drum'|'Vocal'|'MultiTrack'} [params.model='Piano']
  * @param {string} [params.turnstileToken='']
  * @param {typeof fetch} [fetchFn=fetch]
  * @returns {Promise<{ jobId: string, uploadUrl: string, maxSizeBytes?: number, maxDurationSec?: number }>}
@@ -307,10 +307,59 @@ export async function fetchMidiFile(downloadMidiUrl, fetchFn = fetch) {
 }
 
 /**
+ * Map MIDI channel (0-indexed) to track instrument category.
+ * Channel 9 (MIDI Ch 10): drums
+ * Channel 1 (MIDI Ch 2): vocals
+ * Channel 0 (MIDI Ch 1) or any other: keys
+ * @param {number} channel
+ * @returns {'drums'|'vocals'|'keys'}
+ */
+export function getTrackForChannel(channel) {
+  if (channel === 9) return 'drums';
+  if (channel === 1) return 'vocals';
+  return 'keys';
+}
+
+/**
+ * Determine whether a track ('keys'|'drums'|'vocals') is audible given current mute/solo state.
+ * @param {string} track
+ * @param {{ muted?: Record<string, boolean>|Set<string>, soloed?: Record<string, boolean>|Set<string> }} trackState
+ * @returns {boolean}
+ */
+export function isTrackAudible(track, trackState = {}) {
+  const { muted = {}, soloed = {} } = trackState;
+
+  const isTrackMuted = muted instanceof Set ? muted.has(track) : Boolean(muted[track]);
+  const isTrackSoloed = soloed instanceof Set ? soloed.has(track) : Boolean(soloed[track]);
+
+  let hasAnySolo = false;
+  if (soloed instanceof Set) {
+    hasAnySolo = soloed.size > 0;
+  } else if (soloed && typeof soloed === 'object') {
+    hasAnySolo = Object.values(soloed).some(Boolean);
+  }
+
+  if (hasAnySolo) {
+    return isTrackSoloed && !isTrackMuted;
+  }
+  return !isTrackMuted;
+}
+
+/**
+ * Filter an array of notes to only those belonging to currently audible tracks.
+ * @param {Array<object>} notes
+ * @param {{ muted?: Record<string, boolean>|Set<string>, soloed?: Record<string, boolean>|Set<string> }} trackState
+ * @returns {Array<object>}
+ */
+export function filterAudibleNotes(notes = [], trackState = {}) {
+  return notes.filter((n) => isTrackAudible(n.track || 'keys', trackState));
+}
+
+/**
  * Parse standard MIDI format 0/1 binary ArrayBuffer into note event list.
  * Zero-dependency pure JavaScript implementation.
  * @param {ArrayBuffer} arrayBuffer
- * @returns {{ notes: Array<{ pitch: number, start: number, end: number, duration: number, velocity: number, channel: number }>, duration: number, minPitch: number, maxPitch: number, totalNotes: number }}
+ * @returns {{ notes: Array<{ pitch: number, start: number, end: number, duration: number, velocity: number, channel: number, track: string }>, tracks: { keys: Array<object>, vocals: Array<object>, drums: Array<object> }, duration: number, minPitch: number, maxPitch: number, totalNotes: number }}
  */
 export function parseMidi(arrayBuffer) {
   const data = new DataView(arrayBuffer);
@@ -489,7 +538,8 @@ export function parseMidi(arrayBuffer) {
         pitch: ev.pitch,
         start: Number(currentSec.toFixed(4)),
         velocity: ev.velocity,
-        channel: ev.channel
+        channel: ev.channel,
+        track: getTrackForChannel(ev.channel)
       });
     } else if (ev.type === 'noteOff') {
       const key = `${ev.channel}_${ev.pitch}`;
@@ -512,6 +562,26 @@ export function parseMidi(arrayBuffer) {
 
   notes.sort((a, b) => (a.start - b.start) || (a.pitch - b.pitch));
 
+  // Partition notes into tracks
+  const tracks = {
+    keys: [],
+    vocals: [],
+    drums: []
+  };
+
+  for (const n of notes) {
+    if (!n.track) {
+      n.track = getTrackForChannel(n.channel);
+    }
+    if (n.track === 'drums') {
+      tracks.drums.push(n);
+    } else if (n.track === 'vocals') {
+      tracks.vocals.push(n);
+    } else {
+      tracks.keys.push(n);
+    }
+  }
+
   let minPitch = 48;
   let maxPitch = 84;
   let duration = 0;
@@ -524,6 +594,7 @@ export function parseMidi(arrayBuffer) {
 
   return {
     notes,
+    tracks,
     duration: Number(duration.toFixed(3)),
     minPitch,
     maxPitch,

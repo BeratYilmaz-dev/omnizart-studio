@@ -6,8 +6,10 @@ CREATE TABLE IF NOT EXISTS jobs (
   audio_filename TEXT NOT NULL,
   duration_sec REAL NOT NULL,
   size_bytes INTEGER NOT NULL,
+  track_mode TEXT,
   error_message TEXT,
   midi_stats_json TEXT,
+  multi_track_stats_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

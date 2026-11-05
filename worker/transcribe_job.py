@@ -20,7 +20,8 @@ import requests
 
 MAX_FILE_SIZE_BYTES = 36700160  # 35 MB
 MAX_AUDIO_DURATION_SEC = 360    # 6 minutes
-ALLOWED_MODELS = ("Piano", "PianoV2")
+ALLOWED_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "MultiTrack")
+ALLOWED_TRANSCRIPTION_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "Pop")
 TRANSCRIPTION_TIMEOUT_SEC = 500
 
 
@@ -89,12 +90,17 @@ def run_transcription(
     timeout: int = TRANSCRIPTION_TIMEOUT_SEC,
 ) -> Path:
     """Execute Omnizart transcription using Docker (default on runner) or local CLI fallback."""
-    if model not in ALLOWED_MODELS:
+    if model not in ALLOWED_TRANSCRIPTION_MODELS:
         raise ValueError(f"Invalid model '{model}'. Allowed models: {', '.join(ALLOWED_MODELS)}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     resolved_output = output_dir.resolve()
     resolved_audio = audio_path.resolve()
+
+    # Ensure input audio exists inside output_dir if needed for docker volume mount
+    resolved_input_in_output = resolved_output / audio_path.name
+    if resolved_audio.exists() and resolved_input_in_output != resolved_audio and not resolved_input_in_output.exists():
+        shutil.copy2(resolved_audio, resolved_input_in_output)
 
     # Determine execution strategy
     has_docker = shutil.which("docker") is not None
@@ -103,7 +109,7 @@ def run_transcription(
     if has_docker or not has_omnizart:
         # In Docker container, scratch directory is mounted to /data
         # Use POSIX-style relative path inside /data
-        cmd = [
+        base_cmd = [
             "docker",
             "run",
             "--rm",
@@ -111,25 +117,63 @@ def run_transcription(
             f"{str(resolved_output)}:/data",
             "mctlab/omnizart:latest",
             "omnizart",
-            "music",
-            "transcribe",
-            f"/data/{audio_path.name}",
-            "--model-path",
-            model,
-            "--output",
-            "/data",
         ]
+        if model in ("Piano", "PianoV2", "Pop"):
+            cmd = base_cmd + [
+                "music",
+                "transcribe",
+                f"/data/{audio_path.name}",
+                "--model-path",
+                model,
+                "--output",
+                "/data",
+            ]
+        elif model == "Drum":
+            cmd = base_cmd + [
+                "drum",
+                "transcribe",
+                f"/data/{audio_path.name}",
+                "--output",
+                "/data",
+            ]
+        elif model == "Vocal":
+            cmd = base_cmd + [
+                "vocal",
+                "transcribe",
+                f"/data/{audio_path.name}",
+                "--output",
+                "/data",
+            ]
     else:
-        cmd = [
-            "omnizart",
-            "music",
-            "transcribe",
-            str(resolved_audio),
-            "--model-path",
-            model,
-            "--output",
-            str(resolved_output),
-        ]
+        if model in ("Piano", "PianoV2", "Pop"):
+            cmd = [
+                "omnizart",
+                "music",
+                "transcribe",
+                str(resolved_audio),
+                "--model-path",
+                model,
+                "--output",
+                str(resolved_output),
+            ]
+        elif model == "Drum":
+            cmd = [
+                "omnizart",
+                "drum",
+                "transcribe",
+                str(resolved_audio),
+                "--output",
+                str(resolved_output),
+            ]
+        elif model == "Vocal":
+            cmd = [
+                "omnizart",
+                "vocal",
+                "transcribe",
+                str(resolved_audio),
+                "--output",
+                str(resolved_output),
+            ]
 
     proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
 
@@ -218,6 +262,18 @@ def upload_midi(midi_path: Path, put_url: str, timeout: int = 60) -> None:
     resp.raise_for_status()
 
 
+def upload_zip(zip_path: Path, put_url: str, timeout: int = 60) -> None:
+    """Upload stems ZIP archive to R2 presigned PUT URL."""
+    with open(zip_path, "rb") as f:
+        zip_data = f.read()
+
+    headers = {
+        "Content-Type": "application/zip",
+    }
+    resp = requests.put(put_url, data=zip_data, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+
+
 def run_pipeline(
     job_id: str,
     audio_url: str,
@@ -226,6 +282,7 @@ def run_pipeline(
     callback_token: str,
     model: str = "Piano",
     scratch_dir: str = "./scratch",
+    zip_put_url: Optional[str] = None,
 ) -> int:
     """Execute complete worker lifecycle from download to transcription, upload, and callbacks."""
     # Step 1: Notify API callback of 'running' status
@@ -252,35 +309,118 @@ def run_pipeline(
                 f"Audio duration ({audio_duration}s) exceeds maximum allowed duration of {MAX_AUDIO_DURATION_SEC} seconds (6 minutes)"
             )
 
-        # Step 3 & 4: Run Omnizart transcription and locate MIDI
-        midi_file = run_transcription(input_audio, scratch_path, model=model)
+        if model == "MultiTrack":
+            from merge_stems import merge_stems
 
-        # Step 5: Extract MIDI statistics
-        metrics = extract_midi_metrics(midi_file)
-        if metrics["totalNotes"] == 0:
-            raise ValueError("No pitched piano notes detected in audio")
+            drum_dir = scratch_path / "drum"
+            vocal_dir = scratch_path / "vocal"
+            music_dir = scratch_path / "music"
 
-        if metrics.get("durationSec") and metrics["durationSec"] > MAX_AUDIO_DURATION_SEC:
-            raise ValueError(
-                f"Extracted MIDI duration ({metrics['durationSec']}s) exceeds maximum allowed duration of {MAX_AUDIO_DURATION_SEC} seconds (6 minutes)"
+            drum_mid = None
+            try:
+                drum_mid = run_transcription(input_audio, drum_dir, model="Drum")
+            except Exception as e:
+                print(f"Warning: Drum transcription failed or produced no output: {e}", file=sys.stderr)
+
+            vocal_mid = None
+            try:
+                vocal_mid = run_transcription(input_audio, vocal_dir, model="Vocal")
+            except Exception as e:
+                print(f"Warning: Vocal transcription failed or produced no output: {e}", file=sys.stderr)
+
+            keys_mid = None
+            try:
+                keys_mid = run_transcription(input_audio, music_dir, model="Pop")
+            except Exception as e:
+                print(f"Warning: Music Pop transcription failed or produced no output: {e}", file=sys.stderr)
+
+            stem_files = {
+                "drums": drum_mid,
+                "vocals": vocal_mid,
+                "keys": keys_mid,
+            }
+
+            multitrack_mid, stems_zip, multi_track_stats = merge_stems(stem_files, scratch_path)
+
+            metrics = extract_midi_metrics(multitrack_mid)
+            if metrics["totalNotes"] == 0:
+                raise ValueError("No notes detected across any stem")
+
+            if metrics.get("durationSec") and metrics["durationSec"] > MAX_AUDIO_DURATION_SEC:
+                raise ValueError(
+                    f"Extracted MIDI duration ({metrics['durationSec']}s) exceeds maximum allowed duration of {MAX_AUDIO_DURATION_SEC} seconds (6 minutes)"
+                )
+
+            # Upload multitrack MIDI
+            upload_midi(multitrack_mid, midi_put_url)
+
+            # Upload stems ZIP if zip_put_url provided
+            if zip_put_url:
+                upload_zip(stems_zip, zip_put_url)
+
+            midi_stats: Dict[str, Any] = {
+                "totalNotes": metrics["totalNotes"],
+            }
+            if metrics.get("minPitch") is not None:
+                midi_stats["minPitch"] = int(metrics["minPitch"])
+            if metrics.get("maxPitch") is not None:
+                midi_stats["maxPitch"] = int(metrics["maxPitch"])
+            if metrics.get("durationSec") is not None:
+                midi_stats["durationSec"] = float(metrics["durationSec"])
+
+            send_callback(
+                callback_url,
+                callback_token,
+                {
+                    "status": "done",
+                    "midiStats": midi_stats,
+                    "multiTrackStats": multi_track_stats,
+                    "trackMode": "multitrack",
+                },
             )
+            return 0
 
-        # Step 6: Upload MIDI to R2
-        upload_midi(midi_file, midi_put_url)
+        else:
+            # Step 3 & 4: Run Omnizart transcription and locate MIDI
+            midi_file = run_transcription(input_audio, scratch_path, model=model)
 
-        # Step 7: Build MidiStats payload and notify 'done'
-        midi_stats: Dict[str, Any] = {
-            "totalNotes": metrics["totalNotes"],
-        }
-        if metrics.get("minPitch") is not None:
-            midi_stats["minPitch"] = int(metrics["minPitch"])
-        if metrics.get("maxPitch") is not None:
-            midi_stats["maxPitch"] = int(metrics["maxPitch"])
-        if metrics.get("durationSec") is not None:
-            midi_stats["durationSec"] = float(metrics["durationSec"])
+            # Step 5: Extract MIDI statistics
+            metrics = extract_midi_metrics(midi_file)
+            if metrics["totalNotes"] == 0:
+                if model in ("Piano", "PianoV2"):
+                    raise ValueError("No pitched piano notes detected in audio")
+                else:
+                    raise ValueError(f"No notes detected in audio for model '{model}'")
 
-        send_callback(callback_url, callback_token, {"status": "done", "midiStats": midi_stats})
-        return 0
+            if metrics.get("durationSec") and metrics["durationSec"] > MAX_AUDIO_DURATION_SEC:
+                raise ValueError(
+                    f"Extracted MIDI duration ({metrics['durationSec']}s) exceeds maximum allowed duration of {MAX_AUDIO_DURATION_SEC} seconds (6 minutes)"
+                )
+
+            # Step 6: Upload MIDI to R2
+            upload_midi(midi_file, midi_put_url)
+
+            # Step 7: Build MidiStats payload and notify 'done'
+            midi_stats: Dict[str, Any] = {
+                "totalNotes": metrics["totalNotes"],
+            }
+            if metrics.get("minPitch") is not None:
+                midi_stats["minPitch"] = int(metrics["minPitch"])
+            if metrics.get("maxPitch") is not None:
+                midi_stats["maxPitch"] = int(metrics["maxPitch"])
+            if metrics.get("durationSec") is not None:
+                midi_stats["durationSec"] = float(metrics["durationSec"])
+
+            send_callback(
+                callback_url,
+                callback_token,
+                {
+                    "status": "done",
+                    "midiStats": midi_stats,
+                    "trackMode": "single",
+                },
+            )
+            return 0
 
     except subprocess.TimeoutExpired:
         error_msg = "Transcription timed out after 500 seconds"
@@ -328,7 +468,7 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument(
         "--model",
         default="Piano",
-        choices=["Piano", "PianoV2"],
+        choices=list(ALLOWED_MODELS),
         help="Transcription model to use (default: Piano)",
     )
     parser.add_argument(
@@ -336,8 +476,24 @@ def main(argv: Optional[list] = None) -> int:
         default="./scratch",
         help="Local directory for temporary files (default: ./scratch)",
     )
+    parser.add_argument(
+        "--zip-put-url",
+        default=None,
+        help="Presigned PUT URL for output stems ZIP (MultiTrack only)",
+    )
 
     args = parser.parse_args(argv)
+    if args.zip_put_url is not None:
+        return run_pipeline(
+            job_id=args.job_id,
+            audio_url=args.audio_url,
+            midi_put_url=args.midi_put_url,
+            callback_url=args.callback_url,
+            callback_token=args.callback_token,
+            model=args.model,
+            scratch_dir=args.scratch_dir,
+            zip_put_url=args.zip_put_url,
+        )
     return run_pipeline(
         job_id=args.job_id,
         audio_url=args.audio_url,

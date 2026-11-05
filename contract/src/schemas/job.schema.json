@@ -11,8 +11,23 @@
     },
     "TranscriptionModel": {
       "type": "string",
-      "enum": ["Piano", "PianoV2"],
+      "enum": ["Piano", "PianoV2", "Drum", "Vocal", "MultiTrack"],
       "description": "Supported Omnizart transcription models"
+    },
+    "MultiTrackStats": {
+      "type": "object",
+      "properties": {
+        "drums": {
+          "$ref": "#/definitions/MidiStats"
+        },
+        "vocals": {
+          "$ref": "#/definitions/MidiStats"
+        },
+        "keys": {
+          "$ref": "#/definitions/MidiStats"
+        }
+      },
+      "additionalProperties": false
     },
     "MidiStats": {
       "type": "object",
@@ -79,6 +94,22 @@
         },
         "midiStats": {
           "$ref": "#/definitions/MidiStats"
+        },
+        "trackMode": {
+          "type": "string",
+          "enum": ["single", "multitrack"],
+          "description": "Track execution mode: single instrument or multitrack stem bundle"
+        },
+        "downloadZipUrl": {
+          "type": ["string", "null"],
+          "description": "Presigned download URL for multitrack stems ZIP bundle"
+        },
+        "multiTrackStats": {
+          "oneOf": [
+            { "$ref": "#/definitions/MultiTrackStats" },
+            { "type": "null" }
+          ],
+          "description": "Breakdown of MIDI note statistics per stem in multitrack mode"
         },
         "createdAt": {
           "type": "integer",
@@ -164,11 +195,24 @@
         "stageMessage": {
           "type": "string"
         },
+        "trackMode": {
+          "type": "string",
+          "enum": ["single", "multitrack"]
+        },
         "downloadMidiUrl": {
           "type": "string"
         },
+        "downloadZipUrl": {
+          "type": ["string", "null"]
+        },
         "midiStats": {
           "$ref": "#/definitions/MidiStats"
+        },
+        "multiTrackStats": {
+          "oneOf": [
+            { "$ref": "#/definitions/MultiTrackStats" },
+            { "type": "null" }
+          ]
         },
         "error": {
           "type": "string"
@@ -189,6 +233,16 @@
         },
         "midiStats": {
           "$ref": "#/definitions/MidiStats"
+        },
+        "downloadZipUrl": {
+          "type": "string"
+        },
+        "multiTrackStats": {
+          "$ref": "#/definitions/MultiTrackStats"
+        },
+        "trackMode": {
+          "type": "string",
+          "enum": ["single", "multitrack"]
         }
       },
       "required": ["status"],

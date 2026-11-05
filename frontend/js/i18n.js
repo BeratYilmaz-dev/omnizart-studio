@@ -55,6 +55,17 @@ export const translations = {
     modelPianoV2: 'Enhanced',
     modelPianoV2Desc: 'Complex Chords',
 
+    // Mode Picker & Multi-Track Band
+    modeSingle: 'Single Instrument',
+    modeSingleBadge: '~1–2 min',
+    modeSingleDesc: 'Extract Piano, Drums, or Vocals individually',
+    modeMulti: 'Full Multi-Track Band',
+    modeMultiBadge: '~5–6 min',
+    modeMultiDesc: 'Extracts Drums, Vocals, and Keys into a 3-track arrangement',
+    instrumentPiano: 'Piano',
+    instrumentDrums: 'Drums',
+    instrumentVocals: 'Vocals',
+
     // Transcribe Button
     btnTranscribe: 'Transcribe to MIDI',
 
@@ -65,13 +76,27 @@ export const translations = {
     stage3: 'Extracting acoustic harmonic spectra...',
     stage4: 'Inferring polyphonic notes and velocity...',
     stage5: 'Assembling MIDI tracks...',
+    stageMultiDrums: 'Transcribing drum patterns & velocity...',
+    stageMultiVocals: 'Extracting vocal melody contour...',
+    stageMultiKeys: 'Analyzing harmonic accompaniment...',
+    stageMultiMerge: 'Assembling 3-track MIDI and stem archive...',
 
     // Results Section
     resultTitle: 'Transcription Complete',
     resultMeta: 'Model: {model} · {notes} notes inferred',
     btnDownloadMidi: 'Download MIDI',
+    btnDownloadZip: 'Download Stems (.zip)',
     btnTranscribeAnother: 'Upload Another File',
     btnUploadNewAudio: 'Upload Audio',
+
+    // Multi-Track DAW Mixer & Views
+    trackKeys: 'Keys',
+    trackDrums: 'Drums',
+    trackVocals: 'Vocals',
+    viewUnified: 'Unified View',
+    viewStacked: 'Stacked Lanes',
+    tooltipMute: 'Mute track',
+    tooltipSolo: 'Solo track',
 
     // DAW Transport Controls
     play: 'Play',
@@ -148,6 +173,17 @@ export const translations = {
     modelPianoV2: 'Gelişmiş',
     modelPianoV2Desc: 'Karmaşık Akorlar',
 
+    // Mode Picker & Multi-Track Band
+    modeSingle: 'Tek Enstrüman',
+    modeSingleBadge: '~1–2 dk',
+    modeSingleDesc: 'Piyano, Davul veya Vokal parçalarını tekil olarak çıkarın',
+    modeMulti: 'Çok Kanallı Grup',
+    modeMultiBadge: '~5–6 dk',
+    modeMultiDesc: 'Davul, Vokal ve Klavyeyi 3 kanallı düzenleme olarak çıkarır',
+    instrumentPiano: 'Piyano',
+    instrumentDrums: 'Davul',
+    instrumentVocals: 'Vokal',
+
     // Transcribe Button
     btnTranscribe: "MIDI'ye Dönüştür",
 
@@ -158,13 +194,27 @@ export const translations = {
     stage3: 'Akustik harmonik spektrum çıkarılıyor...',
     stage4: 'Çok sesli notalar ve hız algılanıyor...',
     stage5: 'MIDI kanalları birleştiriliyor...',
+    stageMultiDrums: 'Davul vuruşları ve tuşe analiz ediliyor...',
+    stageMultiVocals: 'Vokal melodi çizgisi çıkarılıyor...',
+    stageMultiKeys: 'Armonik eşlik ve piyano partisi çözümleniyor...',
+    stageMultiMerge: '3 kanallı MIDI ve kanal arşivi birleştiriliyor...',
 
     // Results Section
     resultTitle: 'Transkripsiyon Tamamlandı',
     resultMeta: 'Model: {model} · {notes} nota algılandı',
     btnDownloadMidi: 'MIDI İndir',
+    btnDownloadZip: 'Kanalları İndir (.zip)',
     btnTranscribeAnother: 'Başka Dosya Yükle',
     btnUploadNewAudio: 'Ses Yükle',
+
+    // Multi-Track DAW Mixer & Views
+    trackKeys: 'Klavye',
+    trackDrums: 'Davul',
+    trackVocals: 'Vokal',
+    viewUnified: 'Birleşik Görünüm',
+    viewStacked: 'Ayrı Kanallar',
+    tooltipMute: 'Kanalı sessize al',
+    tooltipSolo: 'Kanalı solo yap',
 
     // DAW Transport Controls
     play: 'Oynat',

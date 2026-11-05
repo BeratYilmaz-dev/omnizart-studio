@@ -7,6 +7,7 @@ export interface DispatchWorkflowParams {
   callbackUrl: string;
   callbackToken: string;
   model: TranscriptionModel;
+  zipPutUrl?: string;
 }
 
 export interface IGitHubDispatcher {
@@ -71,6 +72,7 @@ export class GitHubWorkflowDispatcher implements IGitHubDispatcher {
           callback_url: params.callbackUrl,
           callback_token: params.callbackToken,
           model: params.model,
+          zip_put_url: params.zipPutUrl || '',
         },
       }),
     });

@@ -113,25 +113,64 @@
           <span id="errorMessage">Audio file exceeds maximum allowed limit.</span>
         </div>
 
-        <!-- Controls Deck Row -->
-        <div class="deck-controls-row">
-          <div class="model-picker">
-            <span class="picker-label" data-i18n="modelLabel">Model:</span>
-            <div class="segmented-pills">
-              <button type="button" class="model-pill-btn active" data-model="Piano">
-                <span class="pill-name" data-i18n="modelPiano">Standard</span>
-                <span class="pill-desc" data-i18n="modelPianoDesc">Solo Piano</span>
-              </button>
-              <button type="button" class="model-pill-btn" data-model="PianoV2">
-                <span class="pill-name" data-i18n="modelPianoV2">Enhanced</span>
-                <span class="pill-desc" data-i18n="modelPianoV2Desc">Complex Chords</span>
-              </button>
-            </div>
+        <!-- Dual Mode Selection Deck -->
+        <div class="mode-selection-deck">
+          <!-- Top Mode Selector: Segmented Studio Cards -->
+          <div class="mode-cards" role="radiogroup" aria-label="Transcription Mode">
+            <button type="button" class="mode-card active" id="modeCardSingle" data-mode="single" role="radio" aria-checked="true">
+              <div class="mode-card-header">
+                <div class="mode-title-row">
+                  <span class="mode-icon"><i class="fa-solid fa-guitar"></i></span>
+                  <span class="mode-name" data-i18n="modeSingle">Single Instrument</span>
+                </div>
+                <span class="mode-time-badge" data-i18n="modeSingleBadge">~1–2 min</span>
+              </div>
+              <p class="mode-card-desc" data-i18n="modeSingleDesc">Extract Piano, Drums, or Vocals individually</p>
+            </button>
+
+            <button type="button" class="mode-card" id="modeCardMulti" data-mode="multitrack" role="radio" aria-checked="false">
+              <div class="mode-card-header">
+                <div class="mode-title-row">
+                  <span class="mode-icon"><i class="fa-solid fa-layer-group"></i></span>
+                  <span class="mode-name" data-i18n="modeMulti">Full Multi-Track Band</span>
+                </div>
+                <span class="mode-time-badge" data-i18n="modeMultiBadge">~5–6 min</span>
+              </div>
+              <p class="mode-card-desc" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys into a 3-track arrangement</p>
+            </button>
           </div>
 
-          <button id="btnTranscribe" class="btn-primary-pill" disabled>
-            <span data-i18n="btnTranscribe">Transcribe to MIDI</span>
-          </button>
+          <!-- Controls Deck Row -->
+          <div class="deck-controls-row">
+            <!-- Single Instrument Sub-picker -->
+            <div id="singleInstrumentSubpicker" class="model-picker">
+              <span class="picker-label" data-i18n="modelLabel">Model:</span>
+              <div class="segmented-pills" role="radiogroup" aria-label="Instrument Selection">
+                <button type="button" class="model-pill-btn active" data-model="Piano">
+                  <span class="pill-glyph">🎹</span>
+                  <span class="pill-name" data-i18n="instrumentPiano">Piano</span>
+                </button>
+                <button type="button" class="model-pill-btn" data-model="Drum">
+                  <span class="pill-glyph">🥁</span>
+                  <span class="pill-name" data-i18n="instrumentDrums">Drums</span>
+                </button>
+                <button type="button" class="model-pill-btn" data-model="Vocal">
+                  <span class="pill-glyph">🎤</span>
+                  <span class="pill-name" data-i18n="instrumentVocals">Vocals</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- MultiTrack Info Helper Line (visible when Full Multi-Track Band is selected) -->
+            <div id="multiTrackHelper" class="multitrack-helper-line" style="display: none;">
+              <span class="multitrack-accent-dot"></span>
+              <span class="multitrack-helper-text" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys into a 3-track arrangement</span>
+            </div>
+
+            <button id="btnTranscribe" class="btn-primary-pill" disabled>
+              <span data-i18n="btnTranscribe">Transcribe to MIDI</span>
+            </button>
+          </div>
         </div>
 
       </div>
@@ -183,6 +222,10 @@
               <i class="fa-solid fa-arrow-down"></i>
               <span data-i18n="btnDownloadMidi">Download MIDI</span>
             </a>
+            <a id="downloadZipBtn" href="#" class="btn-primary-pill btn-stems-zip" download="omnizart_stems.zip" style="display: none;">
+              <i class="fa-solid fa-file-zipper"></i>
+              <span data-i18n="btnDownloadZip">Download Stems (.zip)</span>
+            </a>
             <button id="btnReset" class="btn-secondary-pill">
               <span data-i18n="btnTranscribeAnother">Upload Another File</span>
             </button>
@@ -203,6 +246,18 @@
           </div>
 
           <div class="transport-group">
+            <!-- Viewport Switcher -->
+            <div class="view-toggle-group" id="dawViewToggleGroup">
+              <button type="button" class="view-toggle-btn active" id="btnViewUnified" title="Unified View" data-i18n-title="viewUnified">
+                <i class="fa-solid fa-bars-staggered"></i>
+                <span data-i18n="viewUnified">Unified View</span>
+              </button>
+              <button type="button" class="view-toggle-btn" id="btnViewStacked" title="Stacked Lanes" data-i18n-title="viewStacked">
+                <i class="fa-solid fa-layer-group"></i>
+                <span data-i18n="viewStacked">Stacked Lanes</span>
+              </button>
+            </div>
+
             <div class="volume-control">
               <i class="fa-solid fa-volume-high volume-icon"></i>
               <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8">
@@ -210,6 +265,51 @@
             <div class="zoom-group">
               <button id="btnZoomIn" class="btn-transport-tool" title="Zoom in" data-i18n-title="tooltipZoomIn"><i class="fa-solid fa-plus"></i></button>
               <button id="btnZoomOut" class="btn-transport-tool" title="Zoom out" data-i18n-title="tooltipZoomOut"><i class="fa-solid fa-minus"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Track Mixer Strip (Revealed for multi-track or when stems are present) -->
+        <div id="trackMixerStrip" class="track-mixer-strip" style="display: none;">
+          <!-- Keys Track -->
+          <div class="mixer-track-strip" data-track="keys">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator keys"></span>
+              <span class="track-glyph">🎹</span>
+              <span class="track-name" data-i18n="trackKeys">Keys</span>
+              <span class="track-badge" id="badgeKeysCount">0 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="keys" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="keys" title="Solo track" data-i18n-title="tooltipSolo">S</button>
+            </div>
+          </div>
+
+          <!-- Drums Track -->
+          <div class="mixer-track-strip" data-track="drums">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator drums"></span>
+              <span class="track-glyph">🥁</span>
+              <span class="track-name" data-i18n="trackDrums">Drums</span>
+              <span class="track-badge" id="badgeDrumsCount">0 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="drums" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="drums" title="Solo track" data-i18n-title="tooltipSolo">S</button>
+            </div>
+          </div>
+
+          <!-- Vocals Track -->
+          <div class="mixer-track-strip" data-track="vocals">
+            <div class="mixer-track-header">
+              <span class="track-color-indicator vocals"></span>
+              <span class="track-glyph">🎤</span>
+              <span class="track-name" data-i18n="trackVocals">Vocals</span>
+              <span class="track-badge" id="badgeVocalsCount">0 notes</span>
+            </div>
+            <div class="mixer-controls">
+              <button type="button" class="btn-mixer-toggle btn-mute" data-track="vocals" title="Mute track" data-i18n-title="tooltipMute">M</button>
+              <button type="button" class="btn-mixer-toggle btn-solo" data-track="vocals" title="Solo track" data-i18n-title="tooltipSolo">S</button>
             </div>
           </div>
         </div>

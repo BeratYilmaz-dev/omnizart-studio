@@ -19,7 +19,7 @@ export {
  * - filename: required non-empty string
  * - sizeBytes: finite number > 0 and <= 36,700,160 (35MB)
  * - durationSec: finite number > 0 and <= 360 (6 minutes)
- * - model: exactly 'Piano' | 'PianoV2'
+ * - model: 'Piano' | 'PianoV2' | 'Drum' | 'Vocal' | 'MultiTrack'
  * - turnstileToken: required non-empty string
  */
 export function validateCreateJobRequest(req: unknown): ValidationResult {
@@ -70,10 +70,44 @@ export function validateCreateJobRequest(req: unknown): ValidationResult {
 }
 
 /**
+ * Helper to validate a MidiStats object.
+ */
+function validateMidiStatsObject(m: unknown, fieldName: string): ValidationResult {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) {
+    return { valid: false, error: `Field "${fieldName}" must be an object if provided` };
+  }
+
+  const s = m as Record<string, unknown>;
+
+  if (typeof s.totalNotes !== 'number' || !Number.isFinite(s.totalNotes) || s.totalNotes < 0) {
+    return { valid: false, error: `Field "${fieldName}.totalNotes" must be a non-negative number` };
+  }
+
+  if (s.minPitch !== undefined && (typeof s.minPitch !== 'number' || !Number.isFinite(s.minPitch))) {
+    return { valid: false, error: `Field "${fieldName}.minPitch" must be a number if provided` };
+  }
+
+  if (s.maxPitch !== undefined && (typeof s.maxPitch !== 'number' || !Number.isFinite(s.maxPitch))) {
+    return { valid: false, error: `Field "${fieldName}.maxPitch" must be a number if provided` };
+  }
+
+  if (
+    s.durationSec !== undefined &&
+    (typeof s.durationSec !== 'number' || !Number.isFinite(s.durationSec) || s.durationSec < 0)
+  ) {
+    return { valid: false, error: `Field "${fieldName}.durationSec" must be a non-negative number if provided` };
+  }
+
+  return { valid: true };
+}
+
+/**
  * Validates worker CallbackPayload against contract constraints:
  * - status: 'running' | 'done' | 'failed'
  * - error: optional string
  * - midiStats: optional object with totalNotes >= 0
+ * - downloadZipUrl: optional string
+ * - multiTrackStats: optional object with optional drums, vocals, keys MidiStats
  */
 export function validateCallbackPayload(payload: unknown): ValidationResult {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -97,30 +131,35 @@ export function validateCallbackPayload(payload: unknown): ValidationResult {
   }
 
   if (p.midiStats !== undefined) {
-    if (!p.midiStats || typeof p.midiStats !== 'object' || Array.isArray(p.midiStats)) {
-      return { valid: false, error: 'Field "midiStats" must be an object if provided' };
+    const res = validateMidiStatsObject(p.midiStats, 'midiStats');
+    if (!res.valid) {
+      return res;
+    }
+  }
+
+  if (p.downloadZipUrl !== undefined && typeof p.downloadZipUrl !== 'string') {
+    return { valid: false, error: 'Field "downloadZipUrl" must be a string if provided' };
+  }
+
+  if (p.multiTrackStats !== undefined) {
+    if (!p.multiTrackStats || typeof p.multiTrackStats !== 'object' || Array.isArray(p.multiTrackStats)) {
+      return { valid: false, error: 'Field "multiTrackStats" must be an object if provided' };
     }
 
-    const m = p.midiStats as Record<string, unknown>;
-
-    if (typeof m.totalNotes !== 'number' || !Number.isFinite(m.totalNotes) || m.totalNotes < 0) {
-      return { valid: false, error: 'Field "midiStats.totalNotes" must be a non-negative number' };
+    const mts = p.multiTrackStats as Record<string, unknown>;
+    const stemKeys = ['drums', 'vocals', 'keys'] as const;
+    for (const stem of stemKeys) {
+      if (mts[stem] !== undefined) {
+        const res = validateMidiStatsObject(mts[stem], `multiTrackStats.${stem}`);
+        if (!res.valid) {
+          return res;
+        }
+      }
     }
+  }
 
-    if (m.minPitch !== undefined && (typeof m.minPitch !== 'number' || !Number.isFinite(m.minPitch))) {
-      return { valid: false, error: 'Field "midiStats.minPitch" must be a number if provided' };
-    }
-
-    if (m.maxPitch !== undefined && (typeof m.maxPitch !== 'number' || !Number.isFinite(m.maxPitch))) {
-      return { valid: false, error: 'Field "midiStats.maxPitch" must be a number if provided' };
-    }
-
-    if (
-      m.durationSec !== undefined &&
-      (typeof m.durationSec !== 'number' || !Number.isFinite(m.durationSec) || m.durationSec < 0)
-    ) {
-      return { valid: false, error: 'Field "midiStats.durationSec" must be a non-negative number if provided' };
-    }
+  if (p.trackMode !== undefined && p.trackMode !== 'single' && p.trackMode !== 'multitrack') {
+    return { valid: false, error: 'Field "trackMode" must be "single" or "multitrack" if provided' };
   }
 
   return { valid: true };
