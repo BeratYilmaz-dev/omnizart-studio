@@ -1,0 +1,83 @@
+/**
+ * Shared Contract Layer: Omnizart Transcription Service
+ * Defines shared TypeScript interfaces and constants for jobs, upload responses,
+ * worker callbacks, and validation limits across API, worker, and frontend.
+ */
+
+export const MAX_AUDIO_DURATION_SEC = 360; // 6 minutes maximum
+export const MAX_FILE_SIZE_BYTES = 36700160; // 35 MB (35 * 1024 * 1024 bytes)
+
+export const ALLOWED_MODELS = ['Piano', 'PianoV2'] as const;
+export type TranscriptionModel = typeof ALLOWED_MODELS[number];
+
+export const ALLOWED_JOB_STATUSES = [
+  'created',
+  'uploaded',
+  'queued',
+  'running',
+  'done',
+  'failed',
+  'expired'
+] as const;
+export type JobStatus = typeof ALLOWED_JOB_STATUSES[number];
+
+export const ALLOWED_CALLBACK_STATUSES = ['running', 'done', 'failed'] as const;
+export type CallbackStatus = typeof ALLOWED_CALLBACK_STATUSES[number];
+
+export interface MidiStats {
+  totalNotes: number;
+  minPitch?: number;
+  maxPitch?: number;
+  durationSec?: number;
+}
+
+export interface JobRecord {
+  id: string;
+  status: JobStatus;
+  model: TranscriptionModel;
+  audioFilename: string;
+  durationSec: number;
+  sizeBytes: number;
+  error?: string;
+  midiStats?: MidiStats;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateJobRequest {
+  filename: string;
+  sizeBytes: number;
+  durationSec: number;
+  model: TranscriptionModel;
+  turnstileToken: string;
+}
+
+export interface CreateJobResponse {
+  jobId: string;
+  uploadUrl: string;
+  maxSizeBytes: number;
+  maxDurationSec: number;
+}
+
+export interface JobStatusResponse {
+  jobId: string;
+  status: JobStatus;
+  stageMessage: string;
+  downloadMidiUrl?: string;
+  midiStats?: MidiStats;
+  error?: string;
+  queuePosition?: number;
+  estimatedWaitSec?: number;
+}
+
+export interface CallbackPayload {
+  status: 'running' | 'done' | 'failed';
+  error?: string;
+  midiStats?: MidiStats;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  error?: string;
+}
+

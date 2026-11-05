@@ -1,0 +1,22 @@
+{
+  "name": "@omnizart/api",
+  "version": "1.0.0",
+  "description": "Cloudflare Worker API persistence and storage layer for Omnizart transcription service",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --test tests/**/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@omnizart/contract": "file:../contract",
+    "hono": "^4.13.16"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250214.0",
+    "@types/node": "^26.6.6",
+    "typescript": "^5.7.0"
+  }
+}

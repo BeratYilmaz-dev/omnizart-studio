@@ -1,0 +1,84 @@
+name: Omnizart Transcription Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Unique job identifier'
+        required: true
+        type: string
+      audio_url:
+        description: 'Presigned R2 GET URL for input audio'
+        required: true
+        type: string
+      midi_put_url:
+        description: 'Presigned R2 PUT URL for output MIDI'
+        required: true
+        type: string
+      callback_url:
+        description: 'API callback webhook URL'
+        required: true
+        type: string
+      callback_token:
+        description: 'Bearer token for API callback authentication'
+        required: true
+        type: string
+      model:
+        description: 'Transcription model name (Piano or PianoV2)'
+        required: false
+        default: 'Piano'
+        type: string
+
+jobs:
+  transcribe:
+    name: Transcribe Audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'worker/requirements.txt'
+
+      - name: Install worker dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r worker/requirements.txt
+
+      - name: Pull Omnizart Docker image
+        run: |
+          docker pull mctlab/omnizart:latest
+
+      - name: Run transcription job
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          AUDIO_URL: ${{ inputs.audio_url }}
+          MIDI_PUT_URL: ${{ inputs.midi_put_url }}
+          CALLBACK_URL: ${{ inputs.callback_url }}
+          CALLBACK_TOKEN: ${{ inputs.callback_token }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          python worker/transcribe_job.py \
+            --job-id "$JOB_ID" \
+            --audio-url "$AUDIO_URL" \
+            --midi-put-url "$MIDI_PUT_URL" \
+            --callback-url "$CALLBACK_URL" \
+            --callback-token "$CALLBACK_TOKEN" \
+            --model "$MODEL"
+
+      - name: Notify failure on runner error
+        if: failure()
+        env:
+          CALLBACK_URL: ${{ inputs.callback_url }}
+          CALLBACK_TOKEN: ${{ inputs.callback_token }}
+        run: |
+          curl -s -X POST "$CALLBACK_URL" \
+            -H "Authorization: Bearer $CALLBACK_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"status":"failed","error":"GitHub Actions runner step failed before completing transcription"}'

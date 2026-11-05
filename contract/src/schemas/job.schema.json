@@ -1,0 +1,198 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://omnizart-studio.local/schemas/job.schema.json",
+  "title": "OmnizartJobSchemas",
+  "description": "JSON Schemas for Omnizart transcription job lifecycle, validation, and callbacks",
+  "definitions": {
+    "JobStatus": {
+      "type": "string",
+      "enum": ["created", "uploaded", "queued", "running", "done", "failed", "expired"],
+      "description": "Lifecycle state of an Omnizart transcription job"
+    },
+    "TranscriptionModel": {
+      "type": "string",
+      "enum": ["Piano", "PianoV2"],
+      "description": "Supported Omnizart transcription models"
+    },
+    "MidiStats": {
+      "type": "object",
+      "properties": {
+        "totalNotes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total number of MIDI note-on events transcribed"
+        },
+        "minPitch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127,
+          "description": "Minimum MIDI pitch encountered (0-127)"
+        },
+        "maxPitch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127,
+          "description": "Maximum MIDI pitch encountered (0-127)"
+        },
+        "durationSec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Duration of transcribed MIDI events in seconds"
+        }
+      },
+      "required": ["totalNotes"],
+      "additionalProperties": false
+    },
+    "JobRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the job (UUID v4 or nanoid)"
+        },
+        "status": {
+          "$ref": "#/definitions/JobStatus"
+        },
+        "model": {
+          "$ref": "#/definitions/TranscriptionModel"
+        },
+        "audioFilename": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original audio file name uploaded by user"
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "description": "Audio duration in seconds (up to 360s / 6min)"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 36700160,
+          "description": "Audio file size in bytes (up to 35MB)"
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure reason or message if status is failed"
+        },
+        "midiStats": {
+          "$ref": "#/definitions/MidiStats"
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Timestamp in milliseconds when job was created"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Timestamp in milliseconds when job was last updated"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "model",
+        "audioFilename",
+        "durationSec",
+        "sizeBytes",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "CreateJobRequest": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Uploaded audio file name"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 36700160,
+          "description": "Audio file size in bytes (max 35MB)"
+        },
+        "durationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "description": "Audio duration in seconds (max 360s)"
+        },
+        "model": {
+          "$ref": "#/definitions/TranscriptionModel"
+        },
+        "turnstileToken": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Cloudflare Turnstile token for human verification"
+        }
+      },
+      "required": ["filename", "sizeBytes", "durationSec", "model", "turnstileToken"],
+      "additionalProperties": false
+    },
+    "CreateJobResponse": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string"
+        },
+        "uploadUrl": {
+          "type": "string"
+        },
+        "maxSizeBytes": {
+          "type": "integer"
+        },
+        "maxDurationSec": {
+          "type": "number"
+        }
+      },
+      "required": ["jobId", "uploadUrl", "maxSizeBytes", "maxDurationSec"],
+      "additionalProperties": false
+    },
+    "JobStatusResponse": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/definitions/JobStatus"
+        },
+        "stageMessage": {
+          "type": "string"
+        },
+        "downloadMidiUrl": {
+          "type": "string"
+        },
+        "midiStats": {
+          "$ref": "#/definitions/MidiStats"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": ["jobId", "status", "stageMessage"],
+      "additionalProperties": false
+    },
+    "CallbackPayload": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["running", "done", "failed"]
+        },
+        "error": {
+          "type": "string"
+        },
+        "midiStats": {
+          "$ref": "#/definitions/MidiStats"
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    }
+  }
+}

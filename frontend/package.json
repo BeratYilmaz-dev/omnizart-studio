@@ -1,0 +1,18 @@
+{
+  "name": "omnizart-studio-frontend",
+  "version": "1.0.0",
+  "description": "Omnizart Studio Static Frontend with Piano Roll & Audio Synthesis",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/client.test.js tests/i18n.test.js"
+  },
+  "keywords": [
+    "omnizart",
+    "piano-roll",
+    "web-audio",
+    "transcription"
+  ],
+  "author": "Omnizart Studio Team",
+  "license": "MIT"
+}
+

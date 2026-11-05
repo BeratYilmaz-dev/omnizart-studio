@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Omnizart — Audio-to-MIDI for Piano</title>
+  <meta name="description" content="Acoustic piano-to-MIDI transcription powered by deep neural networks. In-browser audio playback and note editing.">
+  
+  <!-- Typography & Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="css/style.css?v=3.0">
+  <link rel="stylesheet" href="css/pianoroll.css?v=3.0">
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <a href="index.html" class="brand">
+      <div class="brand-mark">
+        <span class="brand-bar"></span>
+        <span class="brand-bar"></span>
+        <span class="brand-bar"></span>
+        <span class="brand-bar"></span>
+      </div>
+      <span class="brand-name" data-i18n="brandTitle">omnizart</span>
+      <span class="brand-sub" data-i18n="brandTag">/ piano-to-midi</span>
+    </a>
+    
+    <div class="topbar-right">
+      <!-- Engine Status Indicator -->
+      <div class="status-indicator">
+        <span class="status-dot"></span>
+        <span class="status-label" data-i18n="engineOnline">Engine ready</span>
+      </div>
+
+      <!-- Language Selector (Segmented Pill) -->
+      <div class="lang-switch" role="group" aria-label="Language selection">
+        <button type="button" class="lang-btn active" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="tr">TR</button>
+      </div>
+
+      <!-- Theme Switcher Button -->
+      <button type="button" id="themeToggle" class="theme-btn" aria-label="Toggle theme" title="Toggle theme" data-i18n-title="tooltipTheme">
+        <i class="fa-solid fa-sun icon-sun"></i>
+        <i class="fa-solid fa-moon icon-moon"></i>
+      </button>
+
+      <!-- Interactive DAW Demo Shortcut -->
+      <a href="demo.html" class="nav-demo-link" title="Open Interactive DAW Demo">
+        <span>Demo</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Main Application Workspace -->
+  <main class="app-main">
+    
+    <!-- Hero Header: Crisp, Confident, Clean -->
+    <section class="hero-section">
+      <h1 class="hero-title" data-i18n-html="heroTitleHtml">Audio-to-MIDI <span>for Piano</span></h1>
+      <p class="hero-desc" data-i18n="heroDesc">
+        Polyphonic piano note detection and MIDI transcription powered by deep neural networks.
+      </p>
+    </section>
+
+    <!-- Workspace Control Deck -->
+    <section class="deck-container">
+
+      <!-- 1. Upload Card -->
+      <div id="uploadCard" class="studio-card">
+        
+        <!-- File Dropzone -->
+        <div id="dropzone" class="dropzone">
+          <input type="file" id="audioFileInput" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" style="display: none;">
+          
+          <div class="dropzone-glyph">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+          </div>
+
+          <h2 class="dropzone-title" data-i18n="dropzoneTitle">Drop a piano audio file here</h2>
+          <span class="btn-browse-trigger" data-i18n="browseTrigger">or browse files</span>
+          <p class="dropzone-hint" data-i18n="dropzoneHint">MP3, WAV, FLAC · up to 35 MB &amp; 6 min</p>
+        </div>
+
+        <!-- Selected File Preview Pill -->
+        <div id="selectedFilePill" class="selected-file-pill">
+          <div class="file-info">
+            <div class="file-glyph">
+              <i class="fa-solid fa-music"></i>
+            </div>
+            <div class="file-details">
+              <span id="selectedFileName" class="file-name">recording.wav</span>
+              <span id="selectedFileMeta" class="file-meta">12.4 MB · 03:15</span>
+            </div>
+          </div>
+          <button id="btnRemoveFile" class="btn-remove-file" title="Remove file" data-i18n-title="removeFileTitle">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <!-- Error Alert -->
+        <div id="errorAlert" class="alert-error">
+          <i class="fa-solid fa-circle-exclamation"></i>
+          <span id="errorMessage">Audio file exceeds maximum allowed limit.</span>
+        </div>
+
+        <!-- Controls Deck Row -->
+        <div class="deck-controls-row">
+          <div class="model-picker">
+            <span class="picker-label" data-i18n="modelLabel">Model:</span>
+            <div class="segmented-pills">
+              <button type="button" class="model-pill-btn active" data-model="Piano">
+                <span class="pill-name" data-i18n="modelPiano">Standard</span>
+                <span class="pill-desc" data-i18n="modelPianoDesc">Solo Piano</span>
+              </button>
+              <button type="button" class="model-pill-btn" data-model="PianoV2">
+                <span class="pill-name" data-i18n="modelPianoV2">Enhanced</span>
+                <span class="pill-desc" data-i18n="modelPianoV2Desc">Complex Chords</span>
+              </button>
+            </div>
+          </div>
+
+          <button id="btnTranscribe" class="btn-primary-pill" disabled>
+            <span data-i18n="btnTranscribe">Transcribe to MIDI</span>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- 2. Multi-Stage Progress Card -->
+      <div id="progressCard" class="studio-card progress-card">
+        <div class="progress-header">
+          <h2 class="progress-title" data-i18n="progressTitle">Transcribing Audio to MIDI...</h2>
+          <div id="elapsedTime" class="elapsed-timer">00:00</div>
+        </div>
+
+        <div class="progress-bar-container">
+          <div id="progressBarFill" class="progress-bar-fill"></div>
+        </div>
+
+        <div class="stages-list">
+          <div id="stage1" class="stage-item active">
+            <span class="stage-dot"></span>
+            <span class="stage-text" data-i18n="stage1">Uploading audio to storage...</span>
+          </div>
+          <div id="stage2" class="stage-item">
+            <span class="stage-dot"></span>
+            <span class="stage-text" data-i18n="stage2">Starting transcription runner...</span>
+          </div>
+          <div id="stage3" class="stage-item">
+            <span class="stage-dot"></span>
+            <span class="stage-text" data-i18n="stage3">Extracting acoustic harmonic spectra...</span>
+          </div>
+          <div id="stage4" class="stage-item">
+            <span class="stage-dot"></span>
+            <span class="stage-text" data-i18n="stage4">Inferring polyphonic notes and velocity...</span>
+          </div>
+          <div id="stage5" class="stage-item">
+            <span class="stage-dot"></span>
+            <span class="stage-text" data-i18n="stage5">Assembling MIDI tracks...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Results Section with Piano Roll & Audio Synthesis -->
+      <div id="resultsCard" class="studio-card results-card">
+        <div class="results-topbar">
+          <div class="results-heading">
+            <h2 id="resultTrackTitle" data-i18n="resultTitle">Transcription Complete</h2>
+            <p id="resultTrackMeta">Model: Standard · Polyphonic MIDI generated</p>
+          </div>
+          <div class="results-actions">
+            <a id="downloadMidiBtn" href="#" class="btn-primary-pill" download="omnizart_transcription.mid">
+              <i class="fa-solid fa-arrow-down"></i>
+              <span data-i18n="btnDownloadMidi">Download MIDI</span>
+            </a>
+            <button id="btnReset" class="btn-secondary-pill">
+              <span data-i18n="btnTranscribeAnother">Upload Another File</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- DAW Toolbar / Transport Controls -->
+        <div class="daw-toolbar">
+          <div class="transport-group">
+            <button id="btnPlay" class="btn-play-round" title="Play / Pause (Spacebar)" data-i18n-title="tooltipPlayPause">
+              <i class="fa-solid fa-play"></i>
+              <span id="playBtnText" style="display: none;" data-i18n="play">Play</span>
+            </button>
+            <button id="btnRewind" class="btn-transport-tool" title="Rewind to beginning" data-i18n-title="tooltipRewind">
+              <i class="fa-solid fa-backward-step"></i>
+            </button>
+            <div id="timeDisplay" class="transport-timecode">00:00.0 / 00:00.0</div>
+          </div>
+
+          <div class="transport-group">
+            <div class="volume-control">
+              <i class="fa-solid fa-volume-high volume-icon"></i>
+              <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8">
+            </div>
+            <div class="zoom-group">
+              <button id="btnZoomIn" class="btn-transport-tool" title="Zoom in" data-i18n-title="tooltipZoomIn"><i class="fa-solid fa-plus"></i></button>
+              <button id="btnZoomOut" class="btn-transport-tool" title="Zoom out" data-i18n-title="tooltipZoomOut"><i class="fa-solid fa-minus"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas Piano Roll Viewport -->
+        <div class="roll-viewport">
+          <canvas id="pianoRollCanvas"></canvas>
+        </div>
+
+        <!-- DAW Statistics Footer -->
+        <div class="daw-footer">
+          <div class="footer-stats">
+            <div class="f-stat">
+              <span class="f-stat-label" data-i18n="statNotes">Notes:</span>
+              <span id="statNotesCount" class="f-stat-val">—</span>
+            </div>
+            <div class="f-stat">
+              <span class="f-stat-label" data-i18n="statPitchRange">Pitch Range:</span>
+              <span id="statPitchRange" class="f-stat-val">—</span>
+            </div>
+            <div class="f-stat">
+              <span class="f-stat-label" data-i18n="statDuration">Duration:</span>
+              <span id="statDuration" class="f-stat-val">—</span>
+            </div>
+          </div>
+          <span class="engine-tag" data-i18n="engineBadge">Omnizart Neural Engine</span>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Minimalist Research Footer -->
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <p data-i18n="footerAbout">Omnizart • Acoustic piano transcription powered by deep neural networks.</p>
+      <p class="footer-sub" data-i18n="footerPrivacy">Audio is processed in isolated containers and automatically purged. No audio or user data is retained.</p>
+    </div>
+  </footer>
+
+  <!-- Master JavaScript Application -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
