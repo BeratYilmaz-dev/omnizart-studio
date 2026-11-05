@@ -53,6 +53,8 @@ export interface JobRecord {
   trackMode?: 'single' | 'multitrack';
   downloadZipUrl?: string | null;
   multiTrackStats?: MultiTrackStats | null;
+  stageMessage?: string;
+  progressPercent?: number;
   error?: string;
   midiStats?: MidiStats;
   createdAt: number;
@@ -78,6 +80,7 @@ export interface JobStatusResponse {
   jobId: string;
   status: JobStatus;
   stageMessage: string;
+  progressPercent?: number;
   trackMode?: 'single' | 'multitrack';
   downloadMidiUrl?: string;
   downloadZipUrl?: string | null;
@@ -95,10 +98,43 @@ export interface CallbackPayload {
   downloadZipUrl?: string;
   multiTrackStats?: MultiTrackStats;
   trackMode?: 'single' | 'multitrack';
+  stageMessage?: string;
+  progressPercent?: number;
 }
 
 export interface ValidationResult {
   valid: boolean;
   error?: string;
+}
+
+export interface AnalysisNoteItem {
+  pitch: number;
+  start: number;
+  end: number;
+  duration: number;
+  velocity?: number;
+  track?: 'keys' | 'drums' | 'vocals' | string;
+}
+
+export interface AnalysisChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface AnalysisRequest {
+  notes: AnalysisNoteItem[];
+  duration?: number;
+  question?: string;
+  history?: AnalysisChatMessage[];
+  language?: 'en' | 'tr';
+  title?: string;
+}
+
+export interface AnalysisResponse {
+  success: boolean;
+  text?: string;
+  error?: string;
+  provider?: 'groq' | 'workers-ai' | 'mock';
+  model?: string;
 }
 

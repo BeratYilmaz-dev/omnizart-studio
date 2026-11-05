@@ -33,6 +33,9 @@ export interface AppBindings {
   API_BASE_URL?: string;
   DISABLE_RATE_LIMIT?: string;
   MODAL_WEBHOOK_URL?: string;
+  AI?: any;
+  GROQ_API_KEY?: string;
+  GROQ_MODEL?: string;
 }
 
 export interface AppVariables {
@@ -309,7 +312,8 @@ jobsRouter.get('/:id', async (c) => {
     const res: JobStatusResponse = {
       jobId: job.id,
       status: 'running',
-      stageMessage: 'Transcribing audio with Omnizart...',
+      stageMessage: job.stageMessage || 'Transcribing audio with Omnizart...',
+      ...(job.progressPercent !== undefined ? { progressPercent: job.progressPercent } : {}),
     };
     return c.json(res, 200);
   }

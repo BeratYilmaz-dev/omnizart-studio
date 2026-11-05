@@ -21,6 +21,8 @@ export interface IJobRepository {
       trackMode?: 'single' | 'multitrack';
       durationSec?: number;
       downloadZipUrl?: string | null;
+      stageMessage?: string;
+      progressPercent?: number;
     }
   ): Promise<void>;
   countActiveJobs(): Promise<number>;
@@ -135,16 +137,21 @@ export class D1JobRepository implements IJobRepository {
     }
 
     let parsedMultiTrackStats: MultiTrackStats | undefined;
+    let liveStageMessage: string | undefined;
+    let liveProgressPercent: number | undefined;
+
     if (row.multi_track_stats_json) {
       try {
-        parsedMultiTrackStats = JSON.parse(row.multi_track_stats_json) as MultiTrackStats;
-      } catch {
-        parsedMultiTrackStats = undefined;
-      }
-    } else if (row.job_metadata) {
-      try {
-        const meta = JSON.parse(row.job_metadata);
-        parsedMultiTrackStats = meta.multiTrackStats;
+        const parsed = JSON.parse(row.multi_track_stats_json);
+        if (typeof parsed.stageMessage === 'string') {
+          liveStageMessage = parsed.stageMessage;
+        }
+        if (typeof parsed.progressPercent === 'number') {
+          liveProgressPercent = parsed.progressPercent;
+        }
+        if (parsed.drums || parsed.vocals || parsed.keys) {
+          parsedMultiTrackStats = parsed as MultiTrackStats;
+        }
       } catch {
         parsedMultiTrackStats = undefined;
       }
@@ -163,6 +170,8 @@ export class D1JobRepository implements IJobRepository {
       error: row.error_message ?? undefined,
       midiStats: parsedMidiStats,
       multiTrackStats: parsedMultiTrackStats,
+      stageMessage: liveStageMessage,
+      progressPercent: liveProgressPercent,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
@@ -178,6 +187,8 @@ export class D1JobRepository implements IJobRepository {
       trackMode?: 'single' | 'multitrack';
       durationSec?: number;
       downloadZipUrl?: string | null;
+      stageMessage?: string;
+      progressPercent?: number;
     }
   ): Promise<void> {
     const setClauses: string[] = ['status = ?', 'updated_at = ?'];
@@ -195,7 +206,18 @@ export class D1JobRepository implements IJobRepository {
 
     if (updates?.multiTrackStats !== undefined) {
       setClauses.push('multi_track_stats_json = ?');
-      bindings.push(JSON.stringify(updates.multiTrackStats));
+      const payload: Record<string, unknown> = {
+        ...(typeof updates.multiTrackStats === 'object' ? updates.multiTrackStats : {}),
+      };
+      if (updates.stageMessage !== undefined) payload.stageMessage = updates.stageMessage;
+      if (updates.progressPercent !== undefined) payload.progressPercent = updates.progressPercent;
+      bindings.push(JSON.stringify(payload));
+    } else if (updates?.stageMessage !== undefined || updates?.progressPercent !== undefined) {
+      setClauses.push('multi_track_stats_json = ?');
+      const payload: Record<string, unknown> = {};
+      if (updates.stageMessage !== undefined) payload.stageMessage = updates.stageMessage;
+      if (updates.progressPercent !== undefined) payload.progressPercent = updates.progressPercent;
+      bindings.push(JSON.stringify(payload));
     }
 
     if (updates?.trackMode !== undefined) {
@@ -310,6 +332,14 @@ export class InMemoryJobRepository implements IJobRepository {
 
     if (updates?.downloadZipUrl !== undefined) {
       job.downloadZipUrl = updates.downloadZipUrl;
+    }
+
+    if (updates?.stageMessage !== undefined) {
+      job.stageMessage = updates.stageMessage;
+    }
+
+    if (updates?.progressPercent !== undefined) {
+      job.progressPercent = updates.progressPercent;
     }
   }
 

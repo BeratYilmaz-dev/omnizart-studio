@@ -51,12 +51,17 @@ callbackRouter.post('/:id/callback', async (c) => {
 
   // 5. Update job state according to runner report
   if (payload.status === 'running') {
-    await jobRepo.updateStatus(id, 'running');
+    await jobRepo.updateStatus(id, 'running', {
+      stageMessage: payload.stageMessage,
+      progressPercent: payload.progressPercent,
+    });
   } else if (payload.status === 'done') {
     await jobRepo.updateStatus(id, 'done', {
       midiStats: payload.midiStats,
       multiTrackStats: payload.multiTrackStats,
       trackMode: payload.trackMode,
+      stageMessage: payload.stageMessage || 'Transcription complete',
+      progressPercent: 100,
     });
   } else if (payload.status === 'failed') {
     await jobRepo.updateStatus(id, 'failed', {

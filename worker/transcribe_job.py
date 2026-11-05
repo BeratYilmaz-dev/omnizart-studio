@@ -104,9 +104,21 @@ def run_transcription(
 
     # Determine execution strategy
     has_docker = shutil.which("docker") is not None
-    has_omnizart = shutil.which("omnizart") is not None
+    omnizart_bin = shutil.which("omnizart")
+    if not omnizart_bin:
+        for candidate in [
+            "/usr/local/bin/omnizart",
+            "/opt/conda/bin/omnizart",
+            "/root/miniconda3/bin/omnizart",
+            "/root/.local/bin/omnizart",
+        ]:
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                omnizart_bin = candidate
+                break
 
-    if has_docker or not has_omnizart:
+    use_docker = has_docker and (omnizart_bin is None or os.environ.get("FORCE_DOCKER") == "1")
+
+    if use_docker:
         # In Docker container, scratch directory is mounted to /data
         # Use POSIX-style relative path inside /data
         base_cmd = [
@@ -145,9 +157,10 @@ def run_transcription(
                 "/data",
             ]
     else:
+        exec_bin = omnizart_bin or "omnizart"
         if model in ("Piano", "PianoV2", "Pop"):
             cmd = [
-                "omnizart",
+                exec_bin,
                 "music",
                 "transcribe",
                 str(resolved_audio),
@@ -158,7 +171,7 @@ def run_transcription(
             ]
         elif model == "Drum":
             cmd = [
-                "omnizart",
+                exec_bin,
                 "drum",
                 "transcribe",
                 str(resolved_audio),
@@ -167,7 +180,7 @@ def run_transcription(
             ]
         elif model == "Vocal":
             cmd = [
-                "omnizart",
+                exec_bin,
                 "vocal",
                 "transcribe",
                 str(resolved_audio),

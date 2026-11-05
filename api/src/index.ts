@@ -25,6 +25,7 @@ import {
   MemoryRateLimiter,
   NoopRateLimiter,
 } from './services/rate-limiter.ts';
+import { resolveDispatcher } from './services/dispatcher-factory.ts';
 import {
   jobsRouter,
   type AppContext,
@@ -32,6 +33,7 @@ import {
   type AppVariables,
 } from './routes/jobs.ts';
 import { callbackRouter } from './routes/callback.ts';
+import { analyzeRouter } from './routes/analyze.ts';
 
 export * from './db/job-repository.ts';
 export * from './storage/r2-service.ts';
@@ -40,8 +42,10 @@ export * from './services/modal-dispatcher.ts';
 export * from './services/dispatcher-factory.ts';
 export * from './services/turnstile-verifier.ts';
 export * from './services/rate-limiter.ts';
+export * from './services/ai-analyst.ts';
 export * from './routes/jobs.ts';
 export * from './routes/callback.ts';
+export * from './routes/analyze.ts';
 export {
   MAX_AUDIO_DURATION_SEC,
   MAX_FILE_SIZE_BYTES,
@@ -154,10 +158,12 @@ export function createApp(deps?: AppDependencies): Hono<AppContext> {
   // Mount API routes
   app.route('/api/jobs', jobsRouter);
   app.route('/api/internal/jobs', callbackRouter);
+  app.route('/api/analyze', analyzeRouter);
 
   // Fallback aliases without /api prefix
   app.route('/jobs', jobsRouter);
   app.route('/internal/jobs', callbackRouter);
+  app.route('/analyze', analyzeRouter);
 
   return app;
 }

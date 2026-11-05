@@ -162,5 +162,51 @@ export function validateCallbackPayload(payload: unknown): ValidationResult {
     return { valid: false, error: 'Field "trackMode" must be "single" or "multitrack" if provided' };
   }
 
+  if (p.stageMessage !== undefined && typeof p.stageMessage !== 'string') {
+    return { valid: false, error: 'Field "stageMessage" must be a string if provided' };
+  }
+
+  if (
+    p.progressPercent !== undefined &&
+    (typeof p.progressPercent !== 'number' || !Number.isFinite(p.progressPercent) || p.progressPercent < 0 || p.progressPercent > 100)
+  ) {
+    return { valid: false, error: 'Field "progressPercent" must be a number between 0 and 100 if provided' };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Validates incoming AnalysisRequest:
+ * - notes: required Array
+ * - language: optional 'en' | 'tr'
+ * - question: optional string <= 1000 characters
+ * - history: optional Array
+ */
+export function validateAnalysisRequest(data: unknown): ValidationResult {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { valid: false, error: 'Request body must be a valid JSON object' };
+  }
+
+  const req = data as Record<string, unknown>;
+
+  if (!Array.isArray(req.notes)) {
+    return { valid: false, error: 'Field "notes" must be an array of note objects' };
+  }
+
+  if (req.language !== undefined && req.language !== 'en' && req.language !== 'tr') {
+    return { valid: false, error: 'Field "language" must be either "en" or "tr"' };
+  }
+
+  if (req.question !== undefined) {
+    if (typeof req.question !== 'string' || req.question.length > 1000) {
+      return { valid: false, error: 'Field "question" must be a string up to 1000 characters' };
+    }
+  }
+
+  if (req.history !== undefined && !Array.isArray(req.history)) {
+    return { valid: false, error: 'Field "history" must be an array of chat messages' };
+  }
+
   return { valid: true };
 }

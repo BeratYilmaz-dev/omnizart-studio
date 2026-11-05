@@ -852,11 +852,24 @@ body {
   margin-bottom: 20px;
 }
 
+.progress-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .progress-title {
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-main);
+}
+
+.progress-subtitle {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: color 0.2s ease;
 }
 
 .elapsed-timer {
@@ -966,76 +979,269 @@ body {
   gap: 10px;
 }
 
-/* DAW Toolbar */
-.daw-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+/* ==========================================================================
+   DAW Transport Bar & Playback Controls (Ported from Basic Pitch Studio)
+   ========================================================================== */
+
+.transport-bar {
+  min-height: 48px;
+  height: auto;
   background: var(--bg-base);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
-  padding: 10px 16px;
-}
-
-.transport-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  gap: 8px 12px;
+  user-select: none;
 }
 
-.btn-play-round {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+.transport-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.transport-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 11px;
+  transition: all 0.15s ease;
+}
+
+.transport-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.transport-btn.play {
   background: var(--accent-amber);
   color: #090b0e;
   border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  transition: transform 0.15s ease, background 0.15s ease;
+  font-weight: 700;
   box-shadow: 0 2px 8px var(--accent-amber-glow);
 }
 
-.btn-play-round:hover {
-  transform: scale(1.05);
+.transport-btn.play:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
 }
 
-.btn-play-round:active {
-  transform: scale(0.95);
+.timecode {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-amber);
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  padding: 5px 12px;
+  border-radius: var(--radius-xs);
+  letter-spacing: 0.05em;
+  min-width: 150px;
+  text-align: center;
 }
 
-.btn-transport-tool {
+/* Audio Mode Switcher (Pills) */
+.mode-pills {
+  display: flex;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-pill {
   background: transparent;
   border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 3px;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mode-pill:hover {
+  color: var(--text-muted);
+}
+
+.mode-pill.active {
+  background: var(--border-strong);
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.select-input {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  outline: none;
+  cursor: pointer;
+}
+
+.select-input:focus {
+  border-color: var(--accent-amber);
+}
+
+/* BPM & Meter Clusters */
+.bpm-cluster, .meter-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+}
+
+.transport-bpm-label {
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.transport-bpm-input {
+  width: 52px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  text-align: center;
+  outline: none;
+}
+
+.transport-bpm-input:focus {
+  border-color: var(--accent-amber);
+}
+
+.btn-tap {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-amber);
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  padding: 5px 9px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.btn-tap:hover {
+  background: var(--accent-amber-dim);
+  border-color: rgba(245, 158, 11, 0.4);
+  transform: translateY(-1px);
+}
+
+.btn-tap:active {
+  transform: translateY(1px) scale(0.95);
+}
+
+.select-meter {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 3px 6px;
+  min-width: 58px;
+}
+
+/* Quantize & Note Edit Cluster */
+.edit-cluster {
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding: 0 10px;
+  gap: 8px;
+}
+
+.quantize-box {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg-surface);
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+}
+
+.select-quantize {
+  padding: 3px 6px;
+  font-size: 10.5px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.btn-txt-sm {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: 4px;
+}
+
+.transport-btn-sub {
+  height: 28px;
+  padding: 0 8px;
+  min-width: 28px;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-dim);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.15s ease, background 0.15s ease;
+  cursor: pointer;
+  font-size: 11px;
+  transition: all 0.15s;
 }
 
-.btn-transport-tool:hover {
+.transport-btn-sub:hover {
   color: var(--text-main);
   background: var(--bg-elevated);
 }
 
-.transport-timecode {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-main);
-  background: var(--bg-surface);
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
+.transport-btn-sub.active {
+  color: var(--accent-amber);
+  background: var(--accent-amber-dim);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.transport-btn-sub:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.transport-btn-sub.danger {
+  color: var(--text-dim);
+}
+
+.transport-btn-sub.danger:not(:disabled):hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.25);
 }
 
 .volume-control {
@@ -1055,10 +1261,37 @@ body {
   cursor: pointer;
 }
 
-.zoom-group {
+/* Studio Toast Notification */
+.studio-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%) translateY(50px);
+  background: #11141a;
+  color: #ffffff;
+  border: 1px solid #333a48;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 9px 20px;
+  border-radius: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 300;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
+}
+
+[data-theme="light"] .studio-toast {
+  background: #1e293b;
+  border-color: #475569;
+}
+
+.studio-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* Roll Viewport */

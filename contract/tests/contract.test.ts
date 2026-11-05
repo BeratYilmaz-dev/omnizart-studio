@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   validateCreateJobRequest,
   validateCallbackPayload,
+  validateAnalysisRequest,
   MAX_AUDIO_DURATION_SEC,
   MAX_FILE_SIZE_BYTES,
   ALLOWED_MODELS,
@@ -234,6 +235,31 @@ describe('Contract Validation', () => {
       assert.strictEqual(res.valid, true);
     });
 
+    it('accepts running status with live stageMessage and progressPercent', () => {
+      const payload = {
+        status: 'running',
+        stageMessage: 'Drums stem completed on GPU 1 (1/3)',
+        progressPercent: 35
+      };
+      const res = validateCallbackPayload(payload);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('rejects invalid progressPercent in callback payload', () => {
+      assert.strictEqual(
+        validateCallbackPayload({ status: 'running', progressPercent: -5 }).valid,
+        false
+      );
+      assert.strictEqual(
+        validateCallbackPayload({ status: 'running', progressPercent: 120 }).valid,
+        false
+      );
+      assert.strictEqual(
+        validateCallbackPayload({ status: 'running', progressPercent: '50' }).valid,
+        false
+      );
+    });
+
     it('accepts valid done status with full midiStats', () => {
       const payload = {
         status: 'done',
@@ -359,6 +385,61 @@ describe('Contract Validation', () => {
         validateCallbackPayload({ status: 'done', midiStats: { totalNotes: 10, minPitch: 'low' } }).valid,
         false
       );
+    });
+  });
+
+  describe('validateAnalysisRequest', () => {
+    it('accepts valid initial analysis request with notes array', () => {
+      const validReq = {
+        notes: [
+          { pitch: 60, start: 0, end: 1, duration: 1, velocity: 80, track: 'keys' },
+          { pitch: 64, start: 0, end: 1, duration: 1, velocity: 80, track: 'keys' }
+        ],
+        duration: 10,
+        language: 'en'
+      };
+      const res = validateAnalysisRequest(validReq);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid follow-up question with history', () => {
+      const followUp = {
+        notes: [{ pitch: 60, start: 0, end: 1, duration: 1 }],
+        question: 'What chords should the bass play?',
+        history: [
+          { role: 'user', content: 'Analyze this track' },
+          { role: 'assistant', content: 'This track is in C Major.' }
+        ],
+        language: 'tr'
+      };
+      const res = validateAnalysisRequest(followUp);
+      assert.strictEqual(res.valid, true);
+    });
+
+    it('rejects missing or non-array notes', () => {
+      assert.strictEqual(validateAnalysisRequest({}).valid, false);
+      assert.strictEqual(validateAnalysisRequest({ notes: 'not-an-array' }).valid, false);
+    });
+
+    it('rejects invalid language option', () => {
+      const badLang = {
+        notes: [],
+        language: 'de'
+      };
+      assert.strictEqual(validateAnalysisRequest(badLang).valid, false);
+    });
+
+    it('rejects excessively long question string (>1000 chars)', () => {
+      const longQ = {
+        notes: [],
+        question: 'a'.repeat(1001)
+      };
+      assert.strictEqual(validateAnalysisRequest(longQ).valid, false);
+    });
+
+    it('rejects non-object payload', () => {
+      assert.strictEqual(validateAnalysisRequest(null).valid, false);
+      assert.strictEqual(validateAnalysisRequest('string').valid, false);
     });
   });
 

@@ -6,7 +6,118 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from modal_app import process_transcription_request, validate_webhook_auth
+from modal_app import process_transcription_request, process_multitrack_parallel, validate_webhook_auth
+
+def test_process_multitrack_parallel_spawn(tmp_path):
+    payload = {
+        "job_id": "test-multi-par",
+        "audio_url": "https://example.com/audio.wav",
+        "midi_put_url": "https://example.com/multi.mid",
+        "zip_put_url": "https://example.com/stems.zip?sig=abc",
+        "callback_url": "https://api.example.com/callback",
+        "callback_token": "secret-token",
+        "model": "MultiTrack",
+    }
+
+    dummy_midi_bytes = b"MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0"
+
+    mock_call = MagicMock()
+    mock_call.get.return_value = dummy_midi_bytes
+
+    mock_runner = MagicMock()
+    mock_runner.spawn.return_value = mock_call
+
+    def fake_download(url, dest):
+        dest.write_bytes(b"RIFF dummy wav")
+
+    with patch("modal_app.download_audio", side_effect=fake_download), \
+         patch("modal_app.upload_midi", return_value=None), \
+         patch("modal_app.upload_zip", return_value=None), \
+         patch("modal_app.send_callback") as mock_cb, \
+         patch("modal_app.extract_midi_metrics", return_value={"totalNotes": 42, "minPitch": 36, "maxPitch": 84, "durationSec": 12.5}), \
+         patch("merge_stems.merge_stems", return_value=(tmp_path / "multi.mid", tmp_path / "stems.zip", {"drums": {"totalNotes": 10}, "vocals": {"totalNotes": 12}, "keys": {"totalNotes": 20}})):
+
+        result = process_multitrack_parallel(payload, stem_runner=mock_runner)
+        assert result["success"] is True
+        assert result["job_id"] == "test-multi-par"
+        assert result["model"] == "MultiTrack"
+        assert mock_runner.spawn.call_count == 3
+        # Callbacks: initial running, kickoff milestone, 3 stem milestones, merge milestone, final done
+        assert mock_cb.call_count >= 6
+
+
+def test_process_multitrack_parallel_starmap_fallback(tmp_path):
+    payload = {
+        "job_id": "test-multi-par-starmap",
+        "audio_url": "https://example.com/audio.wav",
+        "midi_put_url": "https://example.com/multi.mid",
+        "zip_put_url": "https://example.com/stems.zip?sig=abc",
+        "callback_url": "https://api.example.com/callback",
+        "callback_token": "secret-token",
+        "model": "MultiTrack",
+    }
+
+    dummy_midi_bytes = b"MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0"
+
+    mock_runner = MagicMock(spec=["starmap"])
+    mock_runner.starmap.return_value = [dummy_midi_bytes, dummy_midi_bytes, dummy_midi_bytes]
+
+    def fake_download(url, dest):
+        dest.write_bytes(b"RIFF dummy wav")
+
+    with patch("modal_app.download_audio", side_effect=fake_download), \
+         patch("modal_app.upload_midi", return_value=None), \
+         patch("modal_app.upload_zip", return_value=None), \
+         patch("modal_app.send_callback") as mock_cb, \
+         patch("modal_app.extract_midi_metrics", return_value={"totalNotes": 42, "minPitch": 36, "maxPitch": 84, "durationSec": 12.5}), \
+         patch("merge_stems.merge_stems", return_value=(tmp_path / "multi.mid", tmp_path / "stems.zip", {"drums": {"totalNotes": 10}, "vocals": {"totalNotes": 12}, "keys": {"totalNotes": 20}})):
+
+        result = process_multitrack_parallel(payload, stem_runner=mock_runner)
+        assert result["success"] is True
+        assert result["job_id"] == "test-multi-par-starmap"
+        assert result["model"] == "MultiTrack"
+        assert mock_runner.starmap.call_count == 1
+
+
+def test_process_multitrack_parallel_handles_remote_stem_timeout(tmp_path):
+    payload = {
+        "job_id": "test-multi-par-timeout",
+        "audio_url": "https://example.com/audio.wav",
+        "midi_put_url": "https://example.com/multi.mid",
+        "zip_put_url": "https://example.com/stems.zip?sig=abc",
+        "callback_url": "https://api.example.com/callback",
+        "callback_token": "secret-token",
+        "model": "MultiTrack",
+    }
+
+    dummy_midi_bytes = b"MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0"
+
+    success_call = MagicMock()
+    success_call.get.return_value = dummy_midi_bytes
+
+    timeout_call = MagicMock()
+    # Simulate Modal function timeout exception
+    timeout_call.get.side_effect = TimeoutError("Task's current input hit its timeout of 360s")
+
+    mock_runner = MagicMock()
+    # Drums & Vocals succeed, Keys times out
+    mock_runner.spawn.side_effect = [success_call, success_call, timeout_call]
+
+    def fake_download(url, dest):
+        dest.write_bytes(b"RIFF dummy wav")
+
+    with patch("modal_app.download_audio", side_effect=fake_download), \
+         patch("modal_app.upload_midi", return_value=None), \
+         patch("modal_app.upload_zip", return_value=None), \
+         patch("modal_app.send_callback") as mock_cb, \
+         patch("modal_app.extract_midi_metrics", return_value={"totalNotes": 22, "minPitch": 36, "maxPitch": 84, "durationSec": 12.5}), \
+         patch("merge_stems.merge_stems", return_value=(tmp_path / "multi.mid", tmp_path / "stems.zip", {"drums": {"totalNotes": 10}, "vocals": {"totalNotes": 12}, "keys": None})):
+
+        result = process_multitrack_parallel(payload, stem_runner=mock_runner)
+        assert result["success"] is True
+        assert result["job_id"] == "test-multi-par-timeout"
+        assert result["model"] == "MultiTrack"
+
 
 def test_process_transcription_request_success():
     payload = {

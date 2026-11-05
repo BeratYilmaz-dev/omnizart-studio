@@ -87,39 +87,125 @@
           </div>
         </div>
 
-        <!-- DAW Toolbar / Transport Controls -->
-        <div class="daw-toolbar">
-          <div class="transport-group">
-            <button id="btnPlay" class="btn-play-round" title="Play / Pause (Spacebar)" data-i18n-title="tooltipPlayPause">
+        <!-- DAW Transport Header (Basic Pitch Studio Suite) -->
+        <div class="transport-bar">
+          <!-- Playback Controls -->
+          <div class="transport-cluster">
+            <button class="transport-btn play" id="btnPlay" title="Play / Pause (Spacebar)" data-i18n-title="tooltipPlayPause">
               <i class="fa-solid fa-play"></i>
               <span id="playBtnText" style="display: none;" data-i18n="play">Play</span>
             </button>
-            <button id="btnRewind" class="btn-transport-tool" title="Rewind to beginning" data-i18n-title="tooltipRewind">
+            <button class="transport-btn" id="btnStop" title="Stop" data-i18n-title="tool_stop">
+              <i class="fa-solid fa-stop"></i>
+            </button>
+            <button class="transport-btn" id="btnRewind" title="Rewind to beginning" data-i18n-title="tooltipRewind">
               <i class="fa-solid fa-backward-step"></i>
             </button>
-            <div id="timeDisplay" class="transport-timecode">00:00.0 / 00:08.0</div>
+            <div class="timecode" id="timeDisplay">00:00.00 / 00:08.00</div>
           </div>
 
-          <div class="transport-group">
-            <!-- Viewport Switcher -->
-            <div class="view-toggle-group" id="dawViewToggleGroup">
-              <button type="button" class="view-toggle-btn active" id="btnViewUnified" title="Unified View" data-i18n-title="viewUnified">
-                <i class="fa-solid fa-bars-staggered"></i>
-                <span data-i18n="viewUnified">Unified View</span>
+          <!-- Live BPM & Tap & Metronome in Transport Bar -->
+          <div class="transport-cluster bpm-cluster">
+            <span class="transport-bpm-label">BPM</span>
+            <input type="number" id="transportBpm" min="30" max="300" value="120" class="transport-bpm-input" title="Playback & MIDI Tempo">
+            <button type="button" class="btn-tap" id="btnTransportTap" title="Tap rhythmically to calculate BPM">TAP</button>
+            <button type="button" class="transport-btn-sub metronome-btn" id="btnMetronome" title="Metronome (On/Off)" data-i18n-title="tip_metronome">
+              <i class="fa-solid fa-stopwatch"></i>
+            </button>
+          </div>
+
+          <!-- Live Meter / Time Signature in Transport Bar -->
+          <div class="transport-cluster meter-cluster">
+            <span class="transport-bpm-label" data-i18n="lbl_meter">Meter</span>
+            <select id="transportMeterSelect" class="select-input select-meter" title="Time Signature">
+              <option value="4/4" selected>4/4</option>
+              <option value="6/8">6/8</option>
+              <option value="3/4">3/4</option>
+              <option value="2/4">2/4</option>
+              <option value="9/8">9/8</option>
+              <option value="7/8">7/8</option>
+              <option value="5/8">5/8</option>
+              <option value="12/8">12/8</option>
+            </select>
+            <button type="button" class="transport-btn-sub" id="btnApplyMeter" title="Apply Time Signature" data-i18n-title="tip_apply_meter">
+              <i class="fa-solid fa-check"></i>
+              <span class="btn-txt-sm" data-i18n="btn_apply_meter">Apply</span>
+            </button>
+          </div>
+
+          <!-- Audio & Synth Mode Switcher -->
+          <div class="transport-cluster">
+            <div class="mode-pills">
+              <button class="mode-pill active" data-mode="synth" data-i18n="mode_synth">Solo Synth</button>
+              <button class="mode-pill" data-mode="audio" data-i18n="mode_audio">Solo Audio</button>
+              <button class="mode-pill" data-mode="mix" data-i18n="mode_mix">Mix (A-B)</button>
+            </div>
+            <select class="select-input" id="synthSelect" title="Synth Sound">
+              <option value="piano" data-i18n="synth_piano">🎹 Acoustic Piano</option>
+              <option value="synth" data-i18n="synth_lead">⚡ Neon Synth Lead</option>
+              <option value="bell" data-i18n="synth_bell">🔔 Crystal Bell</option>
+              <option value="organ" data-i18n="synth_organ">💨 Soft Flute / Organ</option>
+            </select>
+          </div>
+
+          <!-- Quantize & Edit Tools -->
+          <div class="transport-cluster edit-cluster">
+            <div class="quantize-box">
+              <select class="select-input select-quantize" id="quantizeSelect" title="Rhythm Grid">
+                <option value="none" data-i18n="grid_none">Grid: None</option>
+                <option value="4" data-i18n="grid_1_4">1/4 Beat</option>
+                <option value="8" data-i18n="grid_1_8" selected>1/8 Beat</option>
+                <option value="16" data-i18n="grid_1_16">1/16 Beat</option>
+                <option value="32" data-i18n="grid_1_32">1/32 Beat</option>
+              </select>
+              <button class="transport-btn-sub" id="btnApplyQuantize" title="Snap Notes to Rhythm Grid (Quantize)" data-i18n-title="btn_quantize">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span class="btn-txt-sm" data-i18n="btn_quantize">Quantize</span>
               </button>
-              <button type="button" class="view-toggle-btn" id="btnViewStacked" title="Stacked Lanes" data-i18n-title="viewStacked">
-                <i class="fa-solid fa-layer-group"></i>
-                <span data-i18n="viewStacked">Stacked Lanes</span>
+              <button class="transport-btn-sub" id="btnUndoNotes" title="Undo" data-i18n-title="tool_undo" disabled>
+                <i class="fa-solid fa-rotate-left"></i>
               </button>
             </div>
 
+            <!-- Transpose & Octave Shift Tools -->
+            <div class="quantize-box">
+              <button class="transport-btn-sub" id="btnOctaveDown" title="Transpose -1 Octave (-12)" data-i18n-title="btn_octave_down">
+                <i class="fa-solid fa-angles-down"></i> <span class="btn-txt-sm">-8ve</span>
+              </button>
+              <button class="transport-btn-sub" id="btnOctaveUp" title="Transpose +1 Octave (+12)" data-i18n-title="btn_octave_up">
+                <i class="fa-solid fa-angles-up"></i> <span class="btn-txt-sm">+8ve</span>
+              </button>
+              <button class="transport-btn-sub" id="btnTransposeDown" title="Transpose -1 Semitone (-1)" data-i18n-title="btn_transpose_down">
+                <i class="fa-solid fa-chevron-down"></i> <span class="btn-txt-sm">-1</span>
+              </button>
+              <button class="transport-btn-sub" id="btnTransposeUp" title="Transpose +1 Semitone (+1)" data-i18n-title="btn_transpose_up">
+                <i class="fa-solid fa-chevron-up"></i> <span class="btn-txt-sm">+1</span>
+              </button>
+            </div>
+
+            <button class="transport-btn-sub danger" id="btnDeleteNote" title="Delete Selected Note (Del / Backspace)" data-i18n-title="btn_delete" disabled>
+              <i class="fa-solid fa-trash-can"></i>
+              <span class="btn-txt-sm" id="btnDeleteLabel" data-i18n="btn_delete">Delete</span>
+            </button>
+          </div>
+
+          <!-- Zoom & View Controls -->
+          <div class="transport-cluster">
+            <button class="transport-btn-sub active" id="btnToggleBends" title="Toggle Pitch Bend Curves" data-i18n-title="tool_toggle_bends">
+              <i class="fa-solid fa-bezier-curve"></i>
+            </button>
+            <button class="transport-btn-sub" id="btnZoomOut" title="Zoom Out (Horizontal)" data-i18n-title="tool_zoom_h_out"><i class="fa-solid fa-minus"></i></button>
+            <button class="transport-btn-sub" id="btnZoomIn" title="Zoom In (Horizontal)" data-i18n-title="tool_zoom_h_in"><i class="fa-solid fa-plus"></i></button>
+            <button class="transport-btn-sub" id="btnZoomVOut" title="Collapse (Vertical)" data-i18n-title="tool_zoom_v_out"><i class="fa-solid fa-compress"></i></button>
+            <button class="transport-btn-sub" id="btnZoomVIn" title="Expand (Vertical)" data-i18n-title="tool_zoom_v_in"><i class="fa-solid fa-expand"></i></button>
+            <button class="transport-btn-sub" id="btnClearCanvas" title="Clear Canvas" data-i18n-title="tip_clear_canvas"><i class="fa-solid fa-rotate-right"></i></button>
+          </div>
+
+          <!-- Volume Control -->
+          <div class="transport-cluster">
             <div class="volume-control">
               <i class="fa-solid fa-volume-high volume-icon"></i>
               <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8">
-            </div>
-            <div class="zoom-group">
-              <button id="btnZoomIn" class="btn-transport-tool" title="Zoom in" data-i18n-title="tooltipZoomIn"><i class="fa-solid fa-plus"></i></button>
-              <button id="btnZoomOut" class="btn-transport-tool" title="Zoom out" data-i18n-title="tooltipZoomOut"><i class="fa-solid fa-minus"></i></button>
             </div>
           </div>
         </div>
@@ -207,11 +293,13 @@
   <script type="module">
     import { PianoRoll, getNoteName } from './js/pianoroll.js';
     import { StudioSynth } from './js/synth.js';
+    import { MetronomeEngine } from './js/modules/metronome.js';
     import { initI18n, initTheme, t } from './js/i18n.js';
 
     function init() {
       const canvas = document.getElementById('pianoRollCanvas');
       const synth = new StudioSynth();
+      const metronome = new MetronomeEngine({ bpm: 120, timeSignature: '4/4' });
       const pianoRoll = new PianoRoll(canvas, { synth });
 
       initTheme(pianoRoll);
@@ -219,14 +307,32 @@
 
       const btnPlay = document.getElementById('btnPlay');
       const playBtnText = document.getElementById('playBtnText');
+      const btnStop = document.getElementById('btnStop');
       const btnRewind = document.getElementById('btnRewind');
       const timeDisplay = document.getElementById('timeDisplay');
       const volumeSlider = document.getElementById('volumeSlider');
+      const transportBpm = document.getElementById('transportBpm');
+      const btnTransportTap = document.getElementById('btnTransportTap');
+      const btnMetronome = document.getElementById('btnMetronome');
+      const transportMeterSelect = document.getElementById('transportMeterSelect');
+      const btnApplyMeter = document.getElementById('btnApplyMeter');
+      const synthSelect = document.getElementById('synthSelect');
+      const modePills = document.querySelectorAll('.mode-pill');
+      const quantizeSelect = document.getElementById('quantizeSelect');
+      const btnApplyQuantize = document.getElementById('btnApplyQuantize');
+      const btnUndoNotes = document.getElementById('btnUndoNotes');
+      const btnOctaveDown = document.getElementById('btnOctaveDown');
+      const btnOctaveUp = document.getElementById('btnOctaveUp');
+      const btnTransposeDown = document.getElementById('btnTransposeDown');
+      const btnTransposeUp = document.getElementById('btnTransposeUp');
+      const btnDeleteNote = document.getElementById('btnDeleteNote');
+      const btnDeleteLabel = document.getElementById('btnDeleteLabel');
+      const btnToggleBends = document.getElementById('btnToggleBends');
       const btnZoomIn = document.getElementById('btnZoomIn');
       const btnZoomOut = document.getElementById('btnZoomOut');
-
-      const btnViewUnified = document.getElementById('btnViewUnified');
-      const btnViewStacked = document.getElementById('btnViewStacked');
+      const btnZoomVIn = document.getElementById('btnZoomVIn');
+      const btnZoomVOut = document.getElementById('btnZoomVOut');
+      const btnClearCanvas = document.getElementById('btnClearCanvas');
 
       const trackMixerState = {
         muted: { keys: false, drums: false, vocals: false },
@@ -416,6 +522,14 @@
         updateTimecode();
       });
 
+      if (btnStop) {
+        btnStop.addEventListener('click', () => {
+          stopPlayback();
+          pianoRoll.setPlayhead(0);
+          updateTimecode();
+        });
+      }
+
       window.addEventListener('keydown', (e) => {
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
         if (e.code === 'Space') {
@@ -426,29 +540,82 @@
       });
 
       volumeSlider.addEventListener('input', (e) => {
-        synth.setMasterVolume(parseFloat(e.target.value));
+        synth.setVolume(parseFloat(e.target.value));
       });
 
       btnZoomIn.addEventListener('click', () => pianoRoll.zoom(1));
       btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
+      if (btnZoomVIn) btnZoomVIn.addEventListener('click', () => pianoRoll.zoomVertical(1));
+      if (btnZoomVOut) btnZoomVOut.addEventListener('click', () => pianoRoll.zoomVertical(-1));
 
-      // Dual-View Switcher Controls
-      btnViewUnified.addEventListener('click', () => {
-        btnViewUnified.classList.add('active');
-        btnViewStacked.classList.remove('active');
-        pianoRoll.setViewMode('unified');
+      if (btnToggleBends) {
+        btnToggleBends.addEventListener('click', () => {
+          pianoRoll.showPitchBends = !pianoRoll.showPitchBends;
+          btnToggleBends.classList.toggle('active', pianoRoll.showPitchBends);
+          pianoRoll.render();
+        });
+      }
+
+      if (btnMetronome) {
+        btnMetronome.addEventListener('click', () => {
+          const active = metronome.toggle();
+          btnMetronome.classList.toggle('active', active);
+        });
+      }
+
+      if (synthSelect) {
+        synthSelect.addEventListener('change', () => {
+          synth.setPreset(synthSelect.value);
+        });
+      }
+
+      modePills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+          modePills.forEach((p) => p.classList.remove('active'));
+          pill.classList.add('active');
+        });
       });
 
-      btnViewStacked.addEventListener('click', () => {
-        btnViewStacked.classList.add('active');
-        btnViewUnified.classList.remove('active');
-        pianoRoll.setViewMode('stacked');
+      if (btnApplyQuantize && quantizeSelect) {
+        btnApplyQuantize.addEventListener('click', () => {
+          const val = quantizeSelect.value;
+          if (val === 'none') return;
+          pianoRoll.quantize(val);
+          if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+        });
+      }
+
+      if (btnUndoNotes) {
+        btnUndoNotes.addEventListener('click', () => {
+          if (pianoRoll.undo()) {
+            btnUndoNotes.disabled = !pianoRoll.canUndo();
+          }
+        });
+      }
+
+      const transposeActions = [
+        { btn: btnOctaveDown, semi: -12 },
+        { btn: btnOctaveUp, semi: 12 },
+        { btn: btnTransposeDown, semi: -1 },
+        { btn: btnTransposeUp, semi: 1 },
+      ];
+      transposeActions.forEach(({ btn, semi }) => {
+        if (btn) {
+          btn.addEventListener('click', () => {
+            pianoRoll.transpose(semi);
+            if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+          });
+        }
       });
 
-      // Check URL param for initial view mode
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('view') === 'stacked') {
-        btnViewStacked.click();
+      if (btnClearCanvas) {
+        btnClearCanvas.addEventListener('click', () => {
+          if (window.confirm('Clear all notes?')) {
+            stopPlayback();
+            pianoRoll.clear();
+            if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+          }
+        });
       }
 
       // Mixer Mute / Solo Buttons

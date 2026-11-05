@@ -260,7 +260,7 @@ export async function notifyUploaded(jobId, fetchFn = fetch) {
 export async function pollJobStatus(jobId, onUpdate, options = {}) {
   const {
     pollIntervalMs = 2500,
-    maxAttempts = 120, // 5 minutes max polling
+    maxAttempts = 280, // ~11.5 minutes max polling (supports large audio & multi-stem transcription)
     maxConsecutiveErrors = 3,
     fetchFn = fetch,
     sleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

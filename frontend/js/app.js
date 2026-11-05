@@ -11,12 +11,15 @@ import {
   notifyUploaded,
   pollJobStatus,
   fetchMidiFile,
-  parseMidi
+  parseMidi,
+  getApiBaseUrl,
 } from './api-client.js';
 
 import { PianoRoll, getNoteName } from './pianoroll.js';
 import { StudioSynth } from './synth.js';
+import { MetronomeEngine } from './modules/metronome.js';
 import { initI18n, initTheme, t } from './i18n.js';
+import { AnalysisUI } from './modules/analysis-ui.js';
 
 function initApp() {
   // DOM Elements
@@ -43,6 +46,7 @@ function initApp() {
 
   // Progress Elements
   const elapsedTimeEl = document.getElementById('elapsedTime');
+  const liveStageSubtitle = document.getElementById('liveStageSubtitle');
   const progressBarFill = document.getElementById('progressBarFill');
   const stages = [
     document.getElementById('stage1'),
@@ -60,10 +64,6 @@ function initApp() {
   const downloadZipBtn = document.getElementById('downloadZipBtn');
   const btnReset = document.getElementById('btnReset');
 
-  const dawViewToggleGroup = document.getElementById('dawViewToggleGroup');
-  const btnViewUnified = document.getElementById('btnViewUnified');
-  const btnViewStacked = document.getElementById('btnViewStacked');
-
   const trackMixerStrip = document.getElementById('trackMixerStrip');
   const badgeKeysCount = document.getElementById('badgeKeysCount');
   const badgeDrumsCount = document.getElementById('badgeDrumsCount');
@@ -71,19 +71,63 @@ function initApp() {
 
   const btnPlay = document.getElementById('btnPlay');
   const playBtnText = document.getElementById('playBtnText');
+  const btnStop = document.getElementById('btnStop');
   const btnRewind = document.getElementById('btnRewind');
   const timeDisplay = document.getElementById('timeDisplay');
   const volumeSlider = document.getElementById('volumeSlider');
+  const transportBpm = document.getElementById('transportBpm');
+  const btnTransportTap = document.getElementById('btnTransportTap');
+  const btnMetronome = document.getElementById('btnMetronome');
+  const transportMeterSelect = document.getElementById('transportMeterSelect');
+  const btnApplyMeter = document.getElementById('btnApplyMeter');
+  const synthSelect = document.getElementById('synthSelect');
+  const modePills = document.querySelectorAll('.mode-pill');
+  const quantizeSelect = document.getElementById('quantizeSelect');
+  const btnApplyQuantize = document.getElementById('btnApplyQuantize');
+  const btnUndoNotes = document.getElementById('btnUndoNotes');
+  const btnOctaveDown = document.getElementById('btnOctaveDown');
+  const btnOctaveUp = document.getElementById('btnOctaveUp');
+  const btnTransposeDown = document.getElementById('btnTransposeDown');
+  const btnTransposeUp = document.getElementById('btnTransposeUp');
+  const btnDeleteNote = document.getElementById('btnDeleteNote');
+  const btnDeleteLabel = document.getElementById('btnDeleteLabel');
+  const btnToggleBends = document.getElementById('btnToggleBends');
   const btnZoomIn = document.getElementById('btnZoomIn');
   const btnZoomOut = document.getElementById('btnZoomOut');
+  const btnZoomVIn = document.getElementById('btnZoomVIn');
+  const btnZoomVOut = document.getElementById('btnZoomVOut');
+  const btnClearCanvas = document.getElementById('btnClearCanvas');
+  const studioToast = document.getElementById('studioToast');
 
   const statNotesCount = document.getElementById('statNotesCount');
   const statPitchRange = document.getElementById('statPitchRange');
   const statDuration = document.getElementById('statDuration');
+  const statSource = document.getElementById('statSource');
 
   // Engines
+  const nativeAudio = new Audio();
+  nativeAudio.preload = 'auto';
+  const metronome = new MetronomeEngine({ bpm: 120, timeSignature: '4/4' });
   const synth = new StudioSynth();
   const pianoRoll = new PianoRoll(canvas, { synth });
+  const analysisUI = new AnalysisUI({ apiEndpoint: `${getApiBaseUrl()}/api/analyze` });
+
+  if (typeof window !== 'undefined') {
+    window.pianoRoll = pianoRoll;
+    window.studioSynth = synth;
+    window.metronome = metronome;
+  }
+
+  // Toast Notification Helper
+  function showToast(message, icon = 'fa-circle-check') {
+    if (!studioToast) return;
+    studioToast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${message}</span>`;
+    studioToast.classList.add('show');
+    clearTimeout(studioToast._timer);
+    studioToast._timer = setTimeout(() => {
+      studioToast.classList.remove('show');
+    }, 2800);
+  }
 
   // Initialize Theme and Internationalization
   initTheme(pianoRoll);
@@ -97,6 +141,8 @@ function initApp() {
   let currentNotes = [];
   let currentTrackDuration = 0;
   let timerInterval = null;
+  let playbackMode = 'synth'; // 'synth' | 'audio' | 'mix'
+  let syncAnimationFrame = null;
   let timerStartSeconds = 0;
 
   const trackMixerState = {
@@ -204,6 +250,11 @@ function initApp() {
 
   function resetSelectedFile() {
     currentFile = null;
+    try {
+      nativeAudio.pause();
+      nativeAudio.removeAttribute('src');
+      nativeAudio.load();
+    } catch (_) {}
     fileInput.value = '';
     selectedFilePill.classList.remove('active');
     btnTranscribe.disabled = true;
@@ -248,6 +299,13 @@ function initApp() {
 
     currentFile = file;
     currentFile._duration = validation.durationSec;
+
+    try {
+      nativeAudio.src = URL.createObjectURL(file);
+      nativeAudio.currentTime = 0;
+    } catch (e) {
+      console.warn('Could not load native audio blob:', e);
+    }
 
     // Display file summary pill
     selectedFileName.textContent = file.name;
@@ -310,43 +368,57 @@ function initApp() {
       let runningStartTime = null;
       const jobResult = await pollJobStatus(jobId, (update) => {
         const isMulti = currentModel === 'MultiTrack' || update.model === 'MultiTrack';
+
+        if (update.stageMessage && liveStageSubtitle) {
+          liveStageSubtitle.removeAttribute('data-i18n');
+          liveStageSubtitle.textContent = update.stageMessage;
+        }
+
         if (update.status === 'running') {
           if (!runningStartTime) runningStartTime = Date.now();
           setStageCompleted(0);
 
+          if (typeof update.progressPercent === 'number' && update.progressPercent > 0) {
+            updateProgressBar(update.progressPercent);
+          }
+
           if (isMulti) {
             configureStagesForModel('MultiTrack');
-            const runningSec = (Date.now() - runningStartTime) / 1000;
-            if (runningSec < 35) {
-              setStageActive(1);
-              updateProgressBar(30 + Math.min(15, Math.floor(runningSec * 0.4)));
-            } else if (runningSec < 85) {
-              setStageCompleted(1);
-              setStageActive(2);
-              updateProgressBar(48 + Math.min(20, Math.floor((runningSec - 35) * 0.4)));
-            } else if (runningSec < 150) {
-              setStageCompleted(1);
-              setStageCompleted(2);
-              setStageActive(3);
-              updateProgressBar(70 + Math.min(15, Math.floor((runningSec - 85) * 0.23)));
+
+            if (typeof update.progressPercent !== 'number' || update.progressPercent <= 0) {
+              const runningSec = (Date.now() - runningStartTime) / 1000;
+              if (runningSec < 85) {
+                // Parallel stem extraction across concurrent GPU workers
+                setStageActive(1);
+                setStageActive(2);
+                setStageActive(3);
+                updateProgressBar(30 + Math.min(52, Math.floor(runningSec * 0.62)));
+              } else {
+                setStageCompleted(1);
+                setStageCompleted(2);
+                setStageCompleted(3);
+                setStageActive(4);
+                updateProgressBar(84 + Math.min(12, Math.floor((runningSec - 85) * 0.15)));
+              }
             } else {
-              setStageCompleted(1);
-              setStageCompleted(2);
-              setStageCompleted(3);
-              setStageActive(4);
-              updateProgressBar(86);
+              // During parallel processing, all 3 stem stages are actively underway until ready
+              setStageActive(1);
+              setStageActive(2);
+              setStageActive(3);
             }
 
             if (update.stageMessage) {
               const msg = update.stageMessage.toLowerCase();
-              if (msg.includes('vocal')) {
+              if (msg.includes('drum') && (msg.includes('ready') || msg.includes('transcribed') || msg.includes('completed') || msg.includes('hazır'))) {
                 setStageCompleted(1);
-                setStageActive(2);
-              } else if (msg.includes('keys') || msg.includes('harmonic') || msg.includes('pop')) {
-                setStageCompleted(1);
+              }
+              if (msg.includes('vocal') && (msg.includes('ready') || msg.includes('transcribed') || msg.includes('completed') || msg.includes('hazır'))) {
                 setStageCompleted(2);
-                setStageActive(3);
-              } else if (msg.includes('merge') || msg.includes('assembling')) {
+              }
+              if ((msg.includes('keys') || msg.includes('pop') || msg.includes('harmonic')) && (msg.includes('ready') || msg.includes('transcribed') || msg.includes('completed') || msg.includes('hazır'))) {
+                setStageCompleted(3);
+              }
+              if (msg.includes('merge') || msg.includes('assembling') || msg.includes('birleştiriliyor') || msg.includes('archive')) {
                 setStageCompleted(1);
                 setStageCompleted(2);
                 setStageCompleted(3);
@@ -356,13 +428,17 @@ function initApp() {
           } else {
             setStageCompleted(1);
             setStageActive(2);
-            updateProgressBar(55);
+            if (typeof update.progressPercent !== 'number' || update.progressPercent <= 0) {
+              updateProgressBar(55);
+            }
 
             // If worker provides custom stage text or status
             if (update.stageMessage && update.stageMessage.toLowerCase().includes('inferring')) {
               setStageCompleted(2);
               setStageActive(3);
-              updateProgressBar(75);
+              if (typeof update.progressPercent !== 'number' || update.progressPercent <= 0) {
+                updateProgressBar(75);
+              }
             }
           }
         }
@@ -445,6 +521,10 @@ function initApp() {
 
   function resetStages() {
     configureStagesForModel(currentModel);
+    if (liveStageSubtitle) {
+      liveStageSubtitle.setAttribute('data-i18n', 'progressSubtitle');
+      liveStageSubtitle.textContent = t('progressSubtitle');
+    }
     stages.forEach((st) => {
       if (!st) return;
       st.className = 'stage-item';
@@ -499,6 +579,7 @@ function initApp() {
 
   // 5. Results Presentation
   function displayResults(jobResult, parsedMidi, midiBuffer) {
+    uploadCard.style.display = 'none';
     progressCard.classList.remove('active');
     resultsCard.classList.add('active');
     const mainEl = document.querySelector('.app-main');
@@ -554,10 +635,6 @@ function initApp() {
       }
     }
 
-    if (dawViewToggleGroup) {
-      dawViewToggleGroup.style.display = isMultiTrack ? 'inline-flex' : 'inline-flex';
-    }
-
     // Reset mute/solo state
     resetMixerState();
 
@@ -565,6 +642,14 @@ function initApp() {
     statNotesCount.textContent = parsedMidi.totalNotes;
     statPitchRange.textContent = `${getNoteName(parsedMidi.minPitch)} – ${getNoteName(parsedMidi.maxPitch)}`;
     statDuration.textContent = `${parsedMidi.duration.toFixed(1)}s`;
+    if (statSource) statSource.textContent = effectiveModel;
+
+    // Reset toolbar edit action states
+    if (btnUndoNotes) btnUndoNotes.disabled = true;
+    if (btnDeleteNote) {
+      btnDeleteNote.disabled = true;
+      if (btnDeleteLabel) btnDeleteLabel.textContent = t('btn_delete');
+    }
 
     // Load notes into canvas piano roll
     pianoRoll.setNotes(
@@ -574,6 +659,14 @@ function initApp() {
       parsedMidi.maxPitch,
       tracksObj
     );
+
+    // Refresh canvas sizing when container is active
+    requestAnimationFrame(() => {
+      pianoRoll.resize();
+    });
+
+    // Enable AI Music Theory Analysis drawer
+    analysisUI.enableSession(parsedMidi, currentFile ? currentFile.name : null);
 
     updateTimeDisplay(0, currentTrackDuration);
     stopPlayback();
@@ -592,23 +685,6 @@ function initApp() {
 
     pianoRoll.setTrackState(trackMixerState);
     synth.setTrackState(trackMixerState);
-  }
-
-  // Dual-View Switcher Controls
-  if (btnViewUnified) {
-    btnViewUnified.addEventListener('click', () => {
-      btnViewUnified.classList.add('active');
-      if (btnViewStacked) btnViewStacked.classList.remove('active');
-      pianoRoll.setViewMode('unified');
-    });
-  }
-
-  if (btnViewStacked) {
-    btnViewStacked.addEventListener('click', () => {
-      btnViewStacked.classList.add('active');
-      if (btnViewUnified) btnViewUnified.classList.remove('active');
-      pianoRoll.setViewMode('stacked');
-    });
   }
 
   // Mixer Mute / Solo Buttons
@@ -649,50 +725,24 @@ function initApp() {
   });
 
   // 6. Audio Synthesis & Transport Controls
-  btnPlay.addEventListener('click', () => {
-    if (synth.isPlaying) {
-      pausePlayback();
+  function applyPlaybackModeVolumes() {
+    const masterVol = parseFloat(volumeSlider ? volumeSlider.value : 0.8);
+    if (playbackMode === 'synth') {
+      synth.setMuted(false);
+      synth.setVolume(masterVol);
+      nativeAudio.muted = true;
+    } else if (playbackMode === 'audio') {
+      synth.setMuted(true);
+      nativeAudio.muted = false;
+      nativeAudio.volume = masterVol;
     } else {
-      startPlayback();
+      // 'mix'
+      synth.setMuted(false);
+      synth.setVolume(masterVol * 0.7);
+      nativeAudio.muted = false;
+      nativeAudio.volume = masterVol * 0.7;
     }
-  });
-
-  btnRewind.addEventListener('click', () => {
-    stopPlayback();
-    pianoRoll.setPlayhead(0);
-    updateTimeDisplay(0, currentTrackDuration);
-  });
-
-  pianoRoll.onSeekCallback = (timeSec) => {
-    updateTimeDisplay(timeSec, currentTrackDuration);
-    if (synth.isPlaying) {
-      synth.stop();
-      synth.playNotes(currentNotes, timeSec, (pos) => {
-        pianoRoll.setPlayhead(pos);
-        updateTimeDisplay(pos, currentTrackDuration);
-      }, () => stopPlayback());
-    }
-  };
-
-  volumeSlider.addEventListener('input', (e) => {
-    synth.setVolume(parseFloat(e.target.value));
-  });
-
-  btnZoomIn.addEventListener('click', () => pianoRoll.zoom(1));
-  btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
-
-  // Spacebar hotkey
-  window.addEventListener('keydown', (e) => {
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
-    if (e.code === 'Space' && resultsCard.classList.contains('active')) {
-      e.preventDefault();
-      if (synth.isPlaying) {
-        pausePlayback();
-      } else {
-        startPlayback();
-      }
-    }
-  });
+  }
 
   function startPlayback() {
     if (!currentNotes.length) return;
@@ -703,12 +753,44 @@ function initApp() {
       updateTimeDisplay(0, currentTrackDuration);
     }
 
-    synth.playNotes(currentNotes, startPos, (currentTime) => {
+    applyPlaybackModeVolumes();
+
+    if (playbackMode !== 'synth' && nativeAudio.src) {
+      nativeAudio.currentTime = startPos;
+      nativeAudio.play().catch((e) => console.warn('Audio play error:', e));
+    }
+
+    if (playbackMode !== 'audio') {
+      synth.playNotes(currentNotes, startPos, (currentTime) => {
+        if (playbackMode === 'synth') {
+          pianoRoll.setPlayhead(currentTime);
+          updateTimeDisplay(currentTime, currentTrackDuration);
+        }
+      }, () => {
+        stopPlayback();
+      });
+    }
+
+    if (syncAnimationFrame) {
+      cancelAnimationFrame(syncAnimationFrame);
+    }
+
+    const syncLoop = () => {
+      if (!synth.isPlaying && (playbackMode === 'synth' || nativeAudio.paused)) return;
+      const currentTime = (playbackMode !== 'synth' && !nativeAudio.paused)
+        ? nativeAudio.currentTime
+        : synth.getCurrentTime();
+
       pianoRoll.setPlayhead(currentTime);
       updateTimeDisplay(currentTime, currentTrackDuration);
-    }, () => {
-      stopPlayback();
-    });
+
+      if (currentTime >= currentTrackDuration) {
+        stopPlayback();
+        return;
+      }
+      syncAnimationFrame = requestAnimationFrame(syncLoop);
+    };
+    syncAnimationFrame = requestAnimationFrame(syncLoop);
 
     btnPlay.classList.add('primary');
     btnPlay.querySelector('i').className = 'fa-solid fa-pause';
@@ -717,15 +799,297 @@ function initApp() {
 
   function pausePlayback() {
     synth.pause();
+    try { nativeAudio.pause(); } catch (_) {}
+    if (syncAnimationFrame) {
+      cancelAnimationFrame(syncAnimationFrame);
+      syncAnimationFrame = null;
+    }
+    btnPlay.classList.remove('primary');
     btnPlay.querySelector('i').className = 'fa-solid fa-play';
     playBtnText.textContent = t('play');
   }
 
   function stopPlayback() {
     synth.stop();
+    try {
+      nativeAudio.pause();
+      nativeAudio.currentTime = 0;
+    } catch (_) {}
+    if (syncAnimationFrame) {
+      cancelAnimationFrame(syncAnimationFrame);
+      syncAnimationFrame = null;
+    }
+    btnPlay.classList.remove('primary');
     btnPlay.querySelector('i').className = 'fa-solid fa-play';
     playBtnText.textContent = t('play');
   }
+
+  btnPlay.addEventListener('click', () => {
+    if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+      pausePlayback();
+    } else {
+      startPlayback();
+    }
+  });
+
+  if (btnStop) {
+    btnStop.addEventListener('click', () => {
+      stopPlayback();
+      pianoRoll.setPlayhead(0);
+      try { nativeAudio.currentTime = 0; } catch (_) {}
+      updateTimeDisplay(0, currentTrackDuration);
+    });
+  }
+
+  btnRewind.addEventListener('click', () => {
+    stopPlayback();
+    pianoRoll.setPlayhead(0);
+    try { nativeAudio.currentTime = 0; } catch (_) {}
+    updateTimeDisplay(0, currentTrackDuration);
+  });
+
+  pianoRoll.onSeekCallback = (timeSec) => {
+    timeSec = Math.max(0, Math.min(currentTrackDuration, timeSec));
+    pianoRoll.setPlayhead(timeSec);
+    try { nativeAudio.currentTime = timeSec; } catch (_) {}
+    updateTimeDisplay(timeSec, currentTrackDuration);
+    if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+      synth.stop();
+      if (playbackMode !== 'synth' && nativeAudio.src) {
+        nativeAudio.currentTime = timeSec;
+        nativeAudio.play().catch(() => {});
+      }
+      if (playbackMode !== 'audio') {
+        synth.playNotes(currentNotes, timeSec, (pos) => {
+          if (playbackMode === 'synth') {
+            pianoRoll.setPlayhead(pos);
+            updateTimeDisplay(pos, currentTrackDuration);
+          }
+        }, () => stopPlayback());
+      }
+    }
+  };
+
+  volumeSlider.addEventListener('input', () => {
+    applyPlaybackModeVolumes();
+  });
+
+  // BPM & TAP tempo calculator
+  let tapHistory = [];
+  function setAppBpm(newBpm, updateInput = true) {
+    const val = Math.max(30, Math.min(300, parseInt(newBpm, 10) || 120));
+    if (transportBpm && updateInput) transportBpm.value = val;
+    pianoRoll.setBpm(val);
+    metronome.setBpm(val);
+  }
+
+  if (btnTransportTap) {
+    btnTransportTap.addEventListener('click', () => {
+      const now = performance.now();
+      tapHistory.push(now);
+      if (tapHistory.length > 5) tapHistory.shift();
+
+      if (tapHistory.length >= 2) {
+        const intervals = [];
+        for (let i = 1; i < tapHistory.length; i++) {
+          const diff = tapHistory[i] - tapHistory[i - 1];
+          if (diff > 2500) {
+            tapHistory = [now];
+            return;
+          }
+          intervals.push(diff);
+        }
+        if (intervals.length > 0) {
+          const avg = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+          const calculated = Math.max(40, Math.min(300, Math.round(60000 / avg)));
+          setAppBpm(calculated, true);
+          showToast(`Tempo: ${calculated} BPM`, 'fa-bolt');
+        }
+      }
+    });
+  }
+
+  if (transportBpm) {
+    transportBpm.addEventListener('input', () => {
+      const num = parseInt(transportBpm.value, 10);
+      if (!isNaN(num) && num >= 30 && num <= 300) {
+        setAppBpm(num, false);
+      }
+    });
+    const onCommit = () => {
+      const num = Math.max(30, Math.min(300, parseInt(transportBpm.value, 10) || 120));
+      transportBpm.value = num;
+      setAppBpm(num, true);
+    };
+    transportBpm.addEventListener('change', onCommit);
+    transportBpm.addEventListener('blur', onCommit);
+  }
+
+  // Metronome toggle
+  if (btnMetronome) {
+    btnMetronome.addEventListener('click', () => {
+      const active = metronome.toggle();
+      btnMetronome.classList.toggle('active', active);
+      const msg = active ? t('metronome_on') : t('metronome_off');
+      showToast(msg, 'fa-stopwatch');
+    });
+  }
+
+  // Meter selector
+  const applyMeter = (meter) => {
+    pianoRoll.setTimeSignature(meter);
+    metronome.setTimeSignature(meter);
+    if (transportMeterSelect) transportMeterSelect.value = meter;
+    showToast(`${t('lbl_meter')}: ${meter}`, 'fa-check');
+  };
+
+  if (transportMeterSelect) {
+    transportMeterSelect.addEventListener('change', () => applyMeter(transportMeterSelect.value));
+  }
+  if (btnApplyMeter && transportMeterSelect) {
+    btnApplyMeter.addEventListener('click', () => applyMeter(transportMeterSelect.value));
+  }
+
+  // Synth Preset Selector & Audio Mode Pills
+  if (synthSelect) {
+    synthSelect.addEventListener('change', () => {
+      synth.setPreset(synthSelect.value);
+      const label = synthSelect.options[synthSelect.selectedIndex]?.text || synthSelect.value;
+      showToast(label, 'fa-sliders');
+    });
+  }
+
+  modePills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      modePills.forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      playbackMode = pill.dataset.mode || 'synth';
+      applyPlaybackModeVolumes();
+      showToast(pill.textContent.trim(), 'fa-headphones');
+    });
+  });
+
+  // Quantize, Undo, Delete, Transpose
+  if (btnApplyQuantize && quantizeSelect) {
+    btnApplyQuantize.addEventListener('click', () => {
+      const val = quantizeSelect.value;
+      if (val === 'none') {
+        showToast(t('grid_none'), 'fa-circle-info');
+        return;
+      }
+      const result = pianoRoll.quantize(val);
+      if (result && result.success) {
+        currentNotes = pianoRoll.notes;
+        const msg = result.snappedCount > 0
+          ? `${result.snappedCount} / ${result.totalCount} -> 1/${result.division}`
+          : `1/${result.division}`;
+        showToast(`${t('btn_quantize')}: ${msg}`, 'fa-wand-magic-sparkles');
+        if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+      }
+    });
+  }
+
+  if (btnUndoNotes) {
+    btnUndoNotes.addEventListener('click', () => {
+      if (pianoRoll.undo()) {
+        currentNotes = pianoRoll.notes;
+        showToast(t('tool_undo'), 'fa-rotate-left');
+        btnUndoNotes.disabled = !pianoRoll.canUndo();
+      }
+    });
+  }
+
+  if (btnDeleteNote) {
+    btnDeleteNote.addEventListener('click', () => {
+      const deleted = pianoRoll.deleteSelectedNote();
+      if (deleted) {
+        currentNotes = pianoRoll.notes;
+        showToast(t('btn_delete'), 'fa-trash-can');
+        btnDeleteNote.disabled = true;
+        if (btnDeleteLabel) btnDeleteLabel.textContent = t('btn_delete');
+        if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+      }
+    });
+  }
+
+  pianoRoll.onNoteSelectCallback = (note) => {
+    if (btnDeleteNote) {
+      btnDeleteNote.disabled = !note;
+      if (btnDeleteLabel) {
+        btnDeleteLabel.textContent = note ? `${t('btn_delete')} (${getNoteName(note.pitch)})` : t('btn_delete');
+      }
+    }
+  };
+
+  pianoRoll.onNotesChangeCallback = (notes) => {
+    currentNotes = notes;
+    if (statNotesCount) statNotesCount.textContent = notes.length;
+    if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+  };
+
+  const transposeActions = [
+    { btn: btnOctaveDown, semi: -12, label: '-12' },
+    { btn: btnOctaveUp, semi: 12, label: '+12' },
+    { btn: btnTransposeDown, semi: -1, label: '-1' },
+    { btn: btnTransposeUp, semi: 1, label: '+1' },
+  ];
+  transposeActions.forEach(({ btn, semi, label }) => {
+    if (btn) {
+      btn.addEventListener('click', () => {
+        if (!currentNotes.length) return;
+        pianoRoll.transpose(semi);
+        currentNotes = pianoRoll.notes;
+        showToast(`${semi > 0 ? '+' : ''}${semi} (${label})`, semi > 0 ? 'fa-chevron-up' : 'fa-chevron-down');
+        if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+      });
+    }
+  });
+
+  // Pitch Bends, Zoom, Clear
+  if (btnToggleBends) {
+    btnToggleBends.addEventListener('click', () => {
+      pianoRoll.showPitchBends = !pianoRoll.showPitchBends;
+      btnToggleBends.classList.toggle('active', pianoRoll.showPitchBends);
+      pianoRoll.render();
+      showToast(t('tool_toggle_bends'), 'fa-wave-square');
+    });
+  }
+
+  btnZoomIn.addEventListener('click', () => pianoRoll.zoom(1));
+  btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
+  if (btnZoomVIn) {
+    btnZoomVIn.addEventListener('click', () => pianoRoll.zoomVertical(1));
+  }
+  if (btnZoomVOut) {
+    btnZoomVOut.addEventListener('click', () => pianoRoll.zoomVertical(-1));
+  }
+
+  if (btnClearCanvas) {
+    btnClearCanvas.addEventListener('click', () => {
+      if (!currentNotes.length) return;
+      if (window.confirm(t('tip_clear_canvas') + '?')) {
+        stopPlayback();
+        pianoRoll.clear();
+        currentNotes = [];
+        if (statNotesCount) statNotesCount.textContent = '0';
+        showToast(t('tip_clear_canvas'), 'fa-rotate-right');
+        if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+      }
+    });
+  }
+
+  // Spacebar hotkey
+  window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.code === 'Space' && resultsCard.classList.contains('active')) {
+      e.preventDefault();
+      if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+        pausePlayback();
+      } else {
+        startPlayback();
+      }
+    }
+  });
 
   function updateTimeDisplay(current, total) {
     const format = (t) => {
@@ -741,6 +1105,7 @@ function initApp() {
   btnReset.addEventListener('click', () => {
     stopPlayback();
     resetMixerState();
+    analysisUI.disableSession();
     if (trackMixerStrip) trackMixerStrip.style.display = 'none';
     if (downloadZipBtn) downloadZipBtn.style.display = 'none';
     pianoRoll.setNotes([], 10);
@@ -750,6 +1115,60 @@ function initApp() {
     uploadCard.style.display = 'block';
     resetSelectedFile();
   });
+
+  // 8. Demo/Preview Mode support for manual inspection & visual regression testing
+  function launchDemoArrangement() {
+    const demoNotes = [
+      { pitch: 36, start: 0.0, end: 0.5, duration: 0.5, track: 'drums', velocity: 100 },
+      { pitch: 38, start: 1.0, end: 1.5, duration: 0.5, track: 'drums', velocity: 95 },
+      { pitch: 42, start: 0.5, end: 0.75, duration: 0.25, track: 'drums', velocity: 90 },
+      { pitch: 42, start: 1.5, end: 1.75, duration: 0.25, track: 'drums', velocity: 90 },
+      { pitch: 60, start: 0.0, end: 2.0, duration: 2.0, track: 'keys', velocity: 80 },
+      { pitch: 64, start: 0.0, end: 2.0, duration: 2.0, track: 'keys', velocity: 75 },
+      { pitch: 67, start: 0.0, end: 2.0, duration: 2.0, track: 'keys', velocity: 85 },
+      { pitch: 62, start: 2.0, end: 4.0, duration: 2.0, track: 'keys', velocity: 80 },
+      { pitch: 65, start: 2.0, end: 4.0, duration: 2.0, track: 'keys', velocity: 75 },
+      { pitch: 69, start: 2.0, end: 4.0, duration: 2.0, track: 'keys', velocity: 85 },
+      { pitch: 72, start: 0.5, end: 1.5, duration: 1.0, track: 'vocals', velocity: 92 },
+      { pitch: 74, start: 1.5, end: 2.5, duration: 1.0, track: 'vocals', velocity: 96 },
+      { pitch: 76, start: 2.5, end: 3.5, duration: 1.0, track: 'vocals', velocity: 94 },
+    ];
+    const demoTracks = {
+      drums: demoNotes.filter((n) => n.track === 'drums'),
+      keys: demoNotes.filter((n) => n.track === 'keys'),
+      vocals: demoNotes.filter((n) => n.track === 'vocals'),
+    };
+    displayResults(
+      {
+        model: 'MultiTrack',
+        downloadMidiUrl: '#',
+        downloadZipUrl: '#',
+        trackMode: 'multitrack',
+      },
+      {
+        notes: demoNotes,
+        duration: 4.0,
+        totalNotes: demoNotes.length,
+        minPitch: 36,
+        maxPitch: 76,
+        tracks: demoTracks,
+      },
+      null
+    );
+  }
+
+  const navDemoBtn = document.getElementById('navDemoBtn');
+  if (navDemoBtn) {
+    navDemoBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      launchDemoArrangement();
+    });
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('demo') === '1' || window.location.hash === '#demo') {
+    launchDemoArrangement();
+  }
 }
 
 if (document.readyState === 'loading') {
