@@ -1,0 +1,16 @@
+{
+  "audio_file": "piano_5min.wav",
+  "model": "Piano",
+  "init_duration_sec": 4.16,
+  "transcribe_duration_sec": 111.32,
+  "total_wall_clock_sec": 115.49,
+  "start_memory_mb": 11.4,
+  "peak_memory_mb": 2691.4,
+  "midi_stats": {
+    "total_notes": 2431,
+    "min_pitch": 25,
+    "max_pitch": 103,
+    "end_time": 298.2409090909091
+  },
+  "midi_path": "/workspace/benchmark/results/constrained_5min_piano/piano_5min.mid"
+}

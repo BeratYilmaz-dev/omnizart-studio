@@ -1,0 +1,16 @@
+{
+  "audio_file": "piano_3min.wav",
+  "model": "Piano",
+  "init_duration_sec": 3.55,
+  "transcribe_duration_sec": 77.96,
+  "total_wall_clock_sec": 81.51,
+  "start_memory_mb": 11.9,
+  "peak_memory_mb": 2074.9,
+  "midi_stats": {
+    "total_notes": 1391,
+    "min_pitch": 28,
+    "max_pitch": 95,
+    "end_time": 175.37045454545455
+  },
+  "midi_path": "/workspace/benchmark/results/constrained_3min_piano/piano_3min.mid"
+}

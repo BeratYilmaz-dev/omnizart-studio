@@ -1,0 +1,16 @@
+{
+  "audio_file": "piano_1min.wav",
+  "model": "PianoV2",
+  "init_duration_sec": 4.25,
+  "transcribe_duration_sec": 40.44,
+  "total_wall_clock_sec": 44.69,
+  "start_memory_mb": 11.9,
+  "peak_memory_mb": 2434.0,
+  "midi_stats": {
+    "total_notes": 442,
+    "min_pitch": 28,
+    "max_pitch": 91,
+    "end_time": 55.04090909090909
+  },
+  "midi_path": "/workspace/benchmark/results/test_1min_v2/piano_1min.mid"
+}
