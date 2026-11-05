@@ -5,8 +5,8 @@
 .roll-viewport {
   position: relative;
   flex: 1;
-  min-height: 480px;
-  max-height: 640px;
+  min-height: 460px;
+  max-height: 660px;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg-base);

@@ -63,6 +63,7 @@ export const translations = {
     modeMultiBadge: '~5–6 min',
     modeMultiDesc: 'Extracts Drums, Vocals, and Keys into a 3-track arrangement',
     instrumentPiano: 'Piano',
+    instrumentPianoV2: 'Piano V2',
     instrumentDrums: 'Drums',
     instrumentVocals: 'Vocals',
 
@@ -181,6 +182,7 @@ export const translations = {
     modeMultiBadge: '~5–6 dk',
     modeMultiDesc: 'Davul, Vokal ve Klavyeyi 3 kanallı düzenleme olarak çıkarır',
     instrumentPiano: 'Piyano',
+    instrumentPianoV2: 'Piyano V2',
     instrumentDrums: 'Davul',
     instrumentVocals: 'Vokal',
 

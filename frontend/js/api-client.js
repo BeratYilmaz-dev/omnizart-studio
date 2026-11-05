@@ -8,6 +8,26 @@ export const MAX_AUDIO_DURATION_SEC = 360; // 6 minutes
 export const MAX_FILE_SIZE_BYTES = 36700160; // 35 MB
 
 /**
+ * Determine API Base URL.
+ * Routes to live Cloudflare Worker when served on pages.dev, localhost, file://, or GitHub Pages.
+ */
+export function getApiBaseUrl() {
+  if (typeof window !== 'undefined' && window.OMNIZART_API_BASE_URL) {
+    return window.OMNIZART_API_BASE_URL.replace(/\/$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    const host = window.location.hostname || '';
+    if (host && !host.endsWith('workers.dev')) {
+      return 'https://omnizart-api.beratyyilmaz.workers.dev';
+    }
+    if (window.location.protocol === 'file:') {
+      return 'https://omnizart-api.beratyyilmaz.workers.dev';
+    }
+  }
+  return '';
+}
+
+/**
  * Extract audio duration in seconds using HTML5 Audio element.
  * @param {File|Blob|object} file
  * @returns {Promise<number>}
@@ -133,7 +153,7 @@ export async function createJob(params, fetchFn = fetch) {
     turnstileToken = ''
   } = params;
 
-  const res = await fetchFn('/api/jobs', {
+  const res = await fetchFn(`${getApiBaseUrl()}/api/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -217,7 +237,7 @@ export function uploadAudioToR2(uploadUrl, file, onProgress) {
  * @returns {Promise<{ status: string }>}
  */
 export async function notifyUploaded(jobId, fetchFn = fetch) {
-  const res = await fetchFn(`/api/jobs/${jobId}/uploaded`, {
+  const res = await fetchFn(`${getApiBaseUrl()}/api/jobs/${jobId}/uploaded`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' }
   });
@@ -254,7 +274,7 @@ export async function pollJobStatus(jobId, onUpdate, options = {}) {
     attempts++;
 
     try {
-      const res = await fetchFn(`/api/jobs/${jobId}`);
+      const res = await fetchFn(`${getApiBaseUrl()}/api/jobs/${jobId}`);
       if (!res.ok) {
         consecutiveErrors++;
         const errData = await res.json().catch(() => ({}));

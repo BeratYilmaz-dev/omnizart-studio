@@ -8,7 +8,8 @@ export class TurnstileVerifier implements ITurnstileVerifier {
 
   constructor(secretKey?: string, fetchFn: typeof fetch = fetch) {
     this.secretKey = secretKey;
-    this.fetchFn = fetchFn;
+    const rawFetch = fetchFn || fetch;
+    this.fetchFn = (...args: Parameters<typeof fetch>) => rawFetch(...args);
   }
 
   async verify(token: string, remoteIp?: string): Promise<{ success: boolean; error?: string }> {

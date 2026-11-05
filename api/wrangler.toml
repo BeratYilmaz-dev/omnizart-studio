@@ -6,8 +6,16 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "omnizart-db"
-database_id = "placeholder-db-id"
+database_id = "1ab0f8ba-7c47-43c5-bff6-02e4f1f0fb03"
 
 [[r2_buckets]]
 binding = "STORAGE"
 bucket_name = "omnizart-storage"
+
+[vars]
+R2_ACCOUNT_ID = "afb8d72c71dbf81e56ee1ec40340662f"
+R2_BUCKET_NAME = "omnizart-storage"
+GITHUB_OWNER = "BeratYilmaz-dev"
+GITHUB_REPO = "omnizart-studio"
+# Optional Modal serverless GPU webhook URL. If set, dispatches to Modal; otherwise falls back to GitHub Actions.
+MODAL_WEBHOOK_URL = ""

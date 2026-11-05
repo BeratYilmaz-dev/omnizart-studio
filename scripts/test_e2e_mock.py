@@ -667,6 +667,16 @@ def test_multitrack_empty_vocal_pipeline(base_url: str, client: requests.Session
     pm = pretty_midi.PrettyMIDI(io.BytesIO(midi_resp.content))
     total_notes = sum(len(inst.notes) for inst in pm.instruments)
     assert total_notes == 24
+
+    # 6. Verify stems.zip still contains all 4 stems (with empty vocals.mid included)
+    zip_resp = client.get(status_data["downloadZipUrl"])
+    assert zip_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(zip_resp.content), "r") as zf:
+        namelist = zf.namelist()
+        for exp in ("multitrack.mid", "keys.mid", "vocals.mid", "drums.mid"):
+            assert exp in namelist, f"Expected '{exp}' in stems.zip (found: {namelist})"
+            assert zf.read(exp).startswith(b"MThd"), f"{exp} missing MThd header"
+
     print("  [PASS] Instrumental track handled cleanly: vocals report 0 notes, keys+drums intact.")
 
 

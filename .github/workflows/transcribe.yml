@@ -24,7 +24,7 @@ on:
         required: true
         type: string
       model:
-        description: 'Transcription model name (Piano or PianoV2)'
+        description: 'Transcription model name (Piano, PianoV2, Drum, Vocal, MultiTrack)'
         required: false
         default: 'Piano'
         type: string
@@ -38,11 +38,30 @@ jobs:
   transcribe:
     name: Transcribe Audio
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Start Docker image pull in background
+        run: |
+          REPO_OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_GHCR="ghcr.io/${REPO_OWNER_LOWER}/omnizart:latest"
+          echo "IMAGE_GHCR=$IMAGE_GHCR" >> $GITHUB_ENV
+          (
+            echo "Checking GHCR internal mirror: $IMAGE_GHCR ..."
+            if docker pull "$IMAGE_GHCR" 2>/dev/null; then
+              docker tag "$IMAGE_GHCR" mctlab/omnizart:latest
+              echo "Successfully pulled from fast internal GHCR mirror!"
+            else
+              echo "GHCR mirror not found or private, falling back to Docker Hub..."
+              docker pull mctlab/omnizart:latest
+            fi
+          ) > /tmp/docker_pull.log 2>&1 &
+          echo $! > /tmp/docker_pull.pid
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -53,12 +72,20 @@ jobs:
 
       - name: Install worker dependencies
         run: |
-          python -m pip install --upgrade pip
           pip install -r worker/requirements.txt
 
-      - name: Pull Omnizart Docker image
+      - name: Await Docker image pull completion
         run: |
-          docker pull mctlab/omnizart:latest
+          if [ -f /tmp/docker_pull.pid ]; then
+            PID=$(cat /tmp/docker_pull.pid)
+            echo "Waiting for background Docker pull (PID $PID)..."
+            wait $PID || true
+            cat /tmp/docker_pull.log
+            if ! docker image inspect mctlab/omnizart:latest >/dev/null 2>&1; then
+              echo "Image not found, running foreground pull fallback..."
+              docker pull mctlab/omnizart:latest
+            fi
+          fi
 
       - name: Run transcription job
         env:

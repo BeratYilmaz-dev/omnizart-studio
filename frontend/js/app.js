@@ -268,6 +268,8 @@ function initApp() {
     // Switch views to progress
     uploadCard.style.display = 'none';
     resultsCard.classList.remove('active');
+    const mainEl = document.querySelector('.app-main');
+    if (mainEl) mainEl.classList.remove('daw-wide-mode');
     progressCard.classList.add('active');
 
     // Reset progress UI
@@ -499,6 +501,8 @@ function initApp() {
   function displayResults(jobResult, parsedMidi, midiBuffer) {
     progressCard.classList.remove('active');
     resultsCard.classList.add('active');
+    const mainEl = document.querySelector('.app-main');
+    if (mainEl) mainEl.classList.add('daw-wide-mode');
 
     currentNotes = parsedMidi.notes;
     currentTrackDuration = parsedMidi.duration;
@@ -527,11 +531,17 @@ function initApp() {
       downloadZipBtn.style.display = 'none';
     }
 
-    // Determine if multi-track (MultiTrack model, downloadZipUrl present, or notes detected on multiple tracks)
+    // Determine if multi-track (MultiTrack model, multitrack mode, downloadZipUrl present, or notes detected on multiple tracks)
     const tracksObj = parsedMidi.tracks || { keys: [], vocals: [], drums: [] };
+    const activeTrackCount = [
+      tracksObj.keys.length > 0,
+      tracksObj.drums.length > 0,
+      tracksObj.vocals.length > 0,
+    ].filter(Boolean).length;
     const isMultiTrack = (effectiveModel === 'MultiTrack') ||
+      (jobResult.trackMode === 'multitrack') ||
       Boolean(jobResult.downloadZipUrl) ||
-      (tracksObj.drums.length > 0 || tracksObj.vocals.length > 0);
+      (activeTrackCount > 1);
 
     if (trackMixerStrip) {
       if (isMultiTrack) {
@@ -735,6 +745,8 @@ function initApp() {
     if (downloadZipBtn) downloadZipBtn.style.display = 'none';
     pianoRoll.setNotes([], 10);
     resultsCard.classList.remove('active');
+    const mainEl = document.querySelector('.app-main');
+    if (mainEl) mainEl.classList.remove('daw-wide-mode');
     uploadCard.style.display = 'block';
     resetSelectedFile();
   });

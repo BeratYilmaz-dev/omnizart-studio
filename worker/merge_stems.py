@@ -102,23 +102,13 @@ def merge_stems(
         raise ValueError("No notes detected across any stem")
 
     # Build combined Type 1 multi-track MIDI
+    # Always append all 3 instruments in deterministic order:
+    # 0: Keys & Accompaniment (Ch 1), 1: Lead Vocals (Ch 2), 2: Drums (Ch 10, is_drum=True)
     combined_pm = pretty_midi.PrettyMIDI()
 
     for cfg in STEM_CONFIG:
         stem_key = cfg["key"]
         info = stem_info[stem_key]
-        if not info["has_notes"]:
-            continue
-
-        stem_path = info["path"]
-        assert stem_path is not None
-        stem_pm = pretty_midi.PrettyMIDI(str(stem_path))
-
-        # Copy time / key signatures if not yet copied
-        if stem_pm.time_signature_changes and not combined_pm.time_signature_changes:
-            combined_pm.time_signature_changes = list(stem_pm.time_signature_changes)
-        if stem_pm.key_signature_changes and not combined_pm.key_signature_changes:
-            combined_pm.key_signature_changes = list(stem_pm.key_signature_changes)
 
         target_inst = pretty_midi.Instrument(
             program=cfg["program"],
@@ -126,47 +116,72 @@ def merge_stems(
             name=cfg["name"],
         )
 
-        for src_inst in stem_pm.instruments:
-            for n in src_inst.notes:
-                target_inst.notes.append(
-                    pretty_midi.Note(
-                        velocity=n.velocity,
-                        pitch=n.pitch,
-                        start=n.start,
-                        end=n.end,
-                    )
-                )
-            for cc in src_inst.control_changes:
-                target_inst.control_changes.append(
-                    pretty_midi.ControlChange(
-                        number=cc.number,
-                        value=cc.value,
-                        time=cc.time,
-                    )
-                )
-            for pb in src_inst.pitch_bends:
-                target_inst.pitch_bends.append(
-                    pretty_midi.PitchBend(
-                        pitch=pb.pitch,
-                        time=pb.time,
-                    )
-                )
+        if info["has_notes"] and info["path"] is not None:
+            stem_path = info["path"]
+            stem_pm = pretty_midi.PrettyMIDI(str(stem_path))
 
-        target_inst.notes.sort(key=lambda n: (n.start, n.pitch))
+            # Copy time / key signatures if not yet copied
+            if stem_pm.time_signature_changes and not combined_pm.time_signature_changes:
+                combined_pm.time_signature_changes = list(stem_pm.time_signature_changes)
+            if stem_pm.key_signature_changes and not combined_pm.key_signature_changes:
+                combined_pm.key_signature_changes = list(stem_pm.key_signature_changes)
+
+            for src_inst in stem_pm.instruments:
+                for n in src_inst.notes:
+                    target_inst.notes.append(
+                        pretty_midi.Note(
+                            velocity=n.velocity,
+                            pitch=n.pitch,
+                            start=n.start,
+                            end=n.end,
+                        )
+                    )
+                for cc in src_inst.control_changes:
+                    target_inst.control_changes.append(
+                        pretty_midi.ControlChange(
+                            number=cc.number,
+                            value=cc.value,
+                            time=cc.time,
+                        )
+                    )
+                for pb in src_inst.pitch_bends:
+                    target_inst.pitch_bends.append(
+                        pretty_midi.PitchBend(
+                            pitch=pb.pitch,
+                            time=pb.time,
+                        )
+                    )
+
+            target_inst.notes.sort(key=lambda n: (n.start, n.pitch))
+
         combined_pm.instruments.append(target_inst)
 
     multitrack_path = out_dir / "multitrack.mid"
     combined_pm.write(str(multitrack_path))
 
-    # Package stems into stems.zip
+    # Package stems into stems.zip (always includes all 4 stems)
     zip_path = out_dir / "stems.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(multitrack_path, arcname="multitrack.mid")
         for cfg in STEM_CONFIG:
             stem_key = cfg["key"]
             info = stem_info[stem_key]
-            if info["has_notes"] and info["path"] is not None:
+            if info["path"] is not None and info["path"].exists():
                 zf.write(info["path"], arcname=cfg["arcname"])
+            else:
+                empty_stem = pretty_midi.PrettyMIDI()
+                empty_stem.instruments.append(
+                    pretty_midi.Instrument(
+                        program=cfg["program"],
+                        is_drum=cfg["is_drum"],
+                        name=cfg["name"],
+                    )
+                )
+                temp_empty_path = out_dir / f"_empty_{cfg['arcname']}"
+                empty_stem.write(str(temp_empty_path))
+                zf.write(temp_empty_path, arcname=cfg["arcname"])
+                if temp_empty_path.exists():
+                    temp_empty_path.unlink()
 
     multi_track_stats = {
         "drums": stem_info["drums"]["stats"],

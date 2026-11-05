@@ -1,0 +1,3 @@
+# Cloudflare Pages API Reverse Proxy Rule
+/api/*  https://omnizart-api.beratyyilmaz.workers.dev/api/:splat  200!
+

@@ -149,13 +149,16 @@ def test_merge_stems_fault_tolerance_empty_vocal(tmp_path):
     assert stats["drums"]["totalNotes"] == 2
     assert stats["keys"]["totalNotes"] == 2
 
-    # Vocals should NOT be present in zip
+    # Stems ZIP always contains all 4 stems (drums.mid, vocals.mid, keys.mid, multitrack.mid)
     with zipfile.ZipFile(zip_path, "r") as zf:
         namelist = zf.namelist()
         assert "multitrack.mid" in namelist
         assert "drums.mid" in namelist
         assert "keys.mid" in namelist
-        assert "vocals.mid" not in namelist
+        assert "vocals.mid" in namelist
+        for name in namelist:
+            content = zf.read(name)
+            assert content.startswith(b"MThd"), f"{name} must have valid MThd header"
 
 
 def test_merge_stems_all_empty_raises_value_error(tmp_path):
@@ -188,5 +191,35 @@ def test_merge_stems_missing_stems_keys(tmp_path):
         namelist = zf.namelist()
         assert "multitrack.mid" in namelist
         assert "keys.mid" in namelist
-        assert "drums.mid" not in namelist
-        assert "vocals.mid" not in namelist
+        assert "drums.mid" in namelist
+        assert "vocals.mid" in namelist
+        for name in namelist:
+            assert zf.read(name).startswith(b"MThd")
+
+
+def test_merge_stems_channel_stability_when_keys_has_zero_notes(tmp_path):
+    """Verify Finding 2 fix: When keys stem has 0 notes, vocals remains on Ch 1 and drums on Ch 9."""
+    empty_keys = create_empty_midi(tmp_path / "empty_keys.mid")
+    vocals_file = create_stem_midi(tmp_path / "vocals.mid", pitches=(65, 67), program=54, is_drum=False)
+    drums_file = create_stem_midi(tmp_path / "drums.mid", pitches=(36, 38), program=0, is_drum=True)
+
+    out_dir = tmp_path / "output"
+    multitrack_path, zip_path, stats = merge_stems(
+        {"keys": empty_keys, "vocals": vocals_file, "drums": drums_file},
+        out_dir,
+    )
+
+    assert multitrack_path.exists()
+    assert stats["keys"]["totalNotes"] == 0
+    assert stats["vocals"]["totalNotes"] == 2
+    assert stats["drums"]["totalNotes"] == 2
+
+    # Check channels using mido
+    mid = mido.MidiFile(str(multitrack_path))
+    vocal_msgs = [m for trk in mid.tracks for m in trk if m.type == "note_on" and m.velocity > 0 and m.channel == 1]
+    drum_msgs = [m for trk in mid.tracks for m in trk if m.type == "note_on" and m.velocity > 0 and m.channel == 9]
+    keys_msgs = [m for trk in mid.tracks for m in trk if m.type == "note_on" and m.velocity > 0 and m.channel == 0]
+
+    assert len(vocal_msgs) == 2, "Vocals must stay on Channel 1 even when Keys has 0 notes"
+    assert len(drum_msgs) == 2, "Drums must stay on Channel 9"
+    assert len(keys_msgs) == 0, "Keys has 0 notes"

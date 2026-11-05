@@ -48,7 +48,8 @@ export class GitHubWorkflowDispatcher implements IGitHubDispatcher {
     this.token = token;
     this.workflowFileName = config.workflowFileName || 'transcribe.yml';
     this.ref = config.ref || 'main';
-    this.fetchFn = config.fetchFn || fetch;
+    const rawFetch = config.fetchFn || fetch;
+    this.fetchFn = (...args: Parameters<typeof fetch>) => rawFetch(...args);
   }
 
   async dispatch(params: DispatchWorkflowParams): Promise<void> {

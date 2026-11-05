@@ -168,8 +168,8 @@ export class PianoRoll {
     if (this.notes.length > 0) {
       const minP = this.notes.reduce((min, n) => (n.pitch < min ? n.pitch : min), this.notes[0].pitch);
       const maxP = this.notes.reduce((max, n) => (n.pitch > max ? n.pitch : max), this.notes[0].pitch);
-      this.minMidi = minPitch !== undefined ? minPitch : Math.max(21, minP - 2);
-      this.maxMidi = maxPitch !== undefined ? maxPitch : Math.min(108, maxP + 2);
+      this.minMidi = Math.max(21, (minPitch !== undefined ? minPitch : minP) - 3);
+      this.maxMidi = Math.min(108, (maxPitch !== undefined ? maxPitch : maxP) + 3);
     } else {
       this.minMidi = 48;
       this.maxMidi = 84;
@@ -183,6 +183,14 @@ export class PianoRoll {
     this.scrollX = 0;
     this.playheadTime = 0;
     this.resize();
+
+    // Auto-scroll viewport to center on the active note range (like BasicPitch Studio)
+    if (this.notes.length > 0 && typeof window !== 'undefined' && this.canvas.parentElement) {
+      const avgMidi = Math.round((this.minMidi + this.maxMidi) / 2);
+      const targetY = this.midiToY(avgMidi);
+      const parentH = this.canvas.parentElement.clientHeight || 500;
+      this.canvas.parentElement.scrollTop = Math.max(0, targetY - (parentH / 2));
+    }
   }
 
   resize() {
@@ -192,16 +200,20 @@ export class PianoRoll {
 
     let containerHeight;
     if (this.viewMode === 'stacked') {
-      // 3 lanes of at least 150px each + ruler
-      containerHeight = Math.max(rect.height || 480, 480);
+      // 3 lanes of at least 160px each + ruler
+      const parentH = (typeof window !== 'undefined' && this.canvas.parentElement?.clientHeight) || 500;
+      containerHeight = Math.max(480, Math.min(660, parentH));
     } else {
       const totalKeys = (this.maxMidi - this.minMidi + 1);
       const reqH = this.rulerHeight + (totalKeys * this.noteHeight);
-      containerHeight = Math.max(rect.height || 420, reqH);
+      containerHeight = Math.max(460, reqH);
     }
 
     this.canvas.width = this.width * dpr;
     this.canvas.height = containerHeight * dpr;
+    if (this.canvas.style) {
+      this.canvas.style.height = `${containerHeight}px`;
+    }
     this.height = containerHeight;
 
     this.ctx.resetTransform();
@@ -213,8 +225,9 @@ export class PianoRoll {
     this.playheadTime = Math.max(0, Math.min(this.duration, seconds));
     const px = this.timeToX(this.playheadTime);
     const margin = 120;
+    const maxScrollX = Math.max(0, (this.duration * this.pixelsPerSecond) - (this.width - this.keyWidth) + 80);
     if (px > this.width - margin) {
-      this.scrollX += (px - (this.width - margin));
+      this.scrollX = Math.min(maxScrollX, this.scrollX + (px - (this.width - margin)));
     } else if (px < this.keyWidth + 20 && this.scrollX > 0) {
       this.scrollX = Math.max(0, (this.playheadTime * this.pixelsPerSecond) - 40);
     }
@@ -266,12 +279,19 @@ export class PianoRoll {
       this.isPanning = false;
     });
 
+    this.canvas.addEventListener('contextmenu', (e) => {
+      if (this.isPanning || e.button === 2) {
+        e.preventDefault();
+      }
+    });
+
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (e.ctrlKey) {
         this.zoom(e.deltaY < 0 ? 1 : -1);
       } else {
-        this.scrollX = Math.max(0, this.scrollX + (e.deltaX || e.deltaY));
+        const maxScrollX = Math.max(0, (this.duration * this.pixelsPerSecond) - (this.width - this.keyWidth) + 80);
+        this.scrollX = Math.max(0, Math.min(maxScrollX, this.scrollX + (e.deltaX || e.deltaY)));
         this.render();
       }
     }, { passive: false });
@@ -339,9 +359,13 @@ export class PianoRoll {
     }
 
     if (e.button === 0) {
-      this.seekToX(x);
-      this.isDraggingPlayhead = true;
-    } else if (e.button === 1) {
+      if (e.altKey || e.shiftKey) {
+        this.isPanning = true;
+      } else {
+        this.seekToX(x);
+        this.isDraggingPlayhead = true;
+      }
+    } else if (e.button === 1 || e.button === 2) {
       this.isPanning = true;
     }
   }
@@ -353,7 +377,8 @@ export class PianoRoll {
       return;
     }
     if (this.isPanning) {
-      this.scrollX = Math.max(0, this.scrollX - (x - this.lastMouseX));
+      const maxScrollX = Math.max(0, (this.duration * this.pixelsPerSecond) - (this.width - this.keyWidth) + 80);
+      this.scrollX = Math.max(0, Math.min(maxScrollX, this.scrollX - (x - this.lastMouseX)));
       this.lastMouseX = x;
       this.render();
       return;

@@ -32,6 +32,7 @@ export interface AppBindings {
   TURNSTILE_SECRET_KEY?: string;
   API_BASE_URL?: string;
   DISABLE_RATE_LIMIT?: string;
+  MODAL_WEBHOOK_URL?: string;
 }
 
 export interface AppVariables {

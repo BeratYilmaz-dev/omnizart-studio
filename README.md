@@ -232,7 +232,25 @@ npm run deploy --prefix api
 
 ---
 
-### Step 4: Configure GitHub Actions Secrets & Dispatch
+### Step 4 (Optional): High-Speed GPU Worker (Modal.com)
+By default, the platform dispatches jobs to GitHub Actions hosted runners at $0.00 cost. For sub-second cold starts and ~25s transcription times on an Nvidia T4 GPU (free within Modal's $30/month tier):
+
+```bash
+# 1. Deploy Modal worker
+pip install modal
+modal setup
+modal deploy worker/modal_app.py
+
+# 2. Add the generated Modal webhook URL to your Cloudflare Worker:
+cd api
+wrangler secret put MODAL_WEBHOOK_URL
+```
+
+See [worker/README_MODAL.md](worker/README_MODAL.md) for full details.
+
+---
+
+### Step 5: Configure GitHub Actions Secrets & Dispatch
 In your GitHub repository settings under **Settings > Secrets and variables > Actions**, add the following repository secrets:
 
 | Secret Name | Description |

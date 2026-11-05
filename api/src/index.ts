@@ -36,6 +36,8 @@ import { callbackRouter } from './routes/callback.ts';
 export * from './db/job-repository.ts';
 export * from './storage/r2-service.ts';
 export * from './services/github-dispatcher.ts';
+export * from './services/modal-dispatcher.ts';
+export * from './services/dispatcher-factory.ts';
 export * from './services/turnstile-verifier.ts';
 export * from './services/rate-limiter.ts';
 export * from './routes/jobs.ts';
@@ -114,21 +116,10 @@ export function createApp(deps?: AppDependencies): Hono<AppContext> {
     }
     c.set('r2Service', r2);
 
-    // 3. GitHub Actions Workflow Dispatcher
+    // 3. Transcription Dispatcher (Modal GPU with fallback to GitHub Actions)
     let disp = deps?.dispatcher;
     if (!disp) {
-      const ghToken = c.env?.GITHUB_TOKEN || c.env?.GH_TOKEN;
-      const owner = c.env?.GITHUB_OWNER;
-      const repoName = c.env?.GITHUB_REPO;
-      if (ghToken && owner && repoName) {
-        disp = new GitHubWorkflowDispatcher({
-          owner,
-          repo: repoName,
-          token: ghToken,
-        });
-      } else {
-        disp = defaultSharedMockDispatcher;
-      }
+      disp = resolveDispatcher(c.env);
     }
     c.set('dispatcher', disp);
 
