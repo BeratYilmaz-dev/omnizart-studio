@@ -5,6 +5,7 @@ import {
   getNoteName,
   isBlackKey,
   TRACK_COLORS,
+  TOOLTIP_GLYPHS,
   PianoRoll
 } from '../js/pianoroll.js';
 import { StudioSynth } from '../js/synth.js';
@@ -41,17 +42,74 @@ describe('PianoRoll Core Helpers & Track Palettes', () => {
     assert.ok(TRACK_COLORS.dark, 'dark palette must exist');
     assert.ok(TRACK_COLORS.light, 'light palette must exist');
 
-    ['keys', 'drums', 'vocals'].forEach((track) => {
+    const expectedFamilies = [
+      'piano', 'guitar', 'bass', 'drums', 'strings', 'winds',
+      'brass', 'synth_lead', 'synth_pad', 'chromatic_percussion', 'other', 'vocals',
+      'keys' // backward-compatibility
+    ];
+
+    expectedFamilies.forEach((track) => {
       assert.ok(TRACK_COLORS.dark[track], `dark.${track} must exist`);
       assert.ok(TRACK_COLORS.light[track], `light.${track} must exist`);
       assert.ok(TRACK_COLORS.dark[track].base, `dark.${track}.base must be defined`);
+      assert.ok(TRACK_COLORS.dark[track].light, `dark.${track}.light must be defined`);
+      assert.ok(TRACK_COLORS.dark[track].border, `dark.${track}.border must be defined`);
+      assert.ok(TRACK_COLORS.dark[track].rgb, `dark.${track}.rgb must be defined`);
+
       assert.ok(TRACK_COLORS.light[track].base, `light.${track}.base must be defined`);
+      assert.ok(TRACK_COLORS.light[track].light, `light.${track}.light must be defined`);
+      assert.ok(TRACK_COLORS.light[track].border, `light.${track}.border must be defined`);
+      assert.ok(TRACK_COLORS.light[track].rgb, `light.${track}.rgb must be defined`);
     });
 
-    // Ensure distinct base colors across instruments
-    assert.notStrictEqual(TRACK_COLORS.dark.keys.base, TRACK_COLORS.dark.drums.base);
-    assert.notStrictEqual(TRACK_COLORS.dark.keys.base, TRACK_COLORS.dark.vocals.base);
-    assert.notStrictEqual(TRACK_COLORS.dark.drums.base, TRACK_COLORS.dark.vocals.base);
+    // Check specific rgb tokens from specification
+    assert.strictEqual(TRACK_COLORS.dark.piano.rgb, '245, 158, 11');
+    assert.strictEqual(TRACK_COLORS.dark.guitar.rgb, '16, 185, 129');
+    assert.strictEqual(TRACK_COLORS.dark.bass.rgb, '99, 102, 241');
+    assert.strictEqual(TRACK_COLORS.dark.drums.rgb, '244, 63, 94');
+    assert.strictEqual(TRACK_COLORS.dark.strings.rgb, '139, 92, 246');
+    assert.strictEqual(TRACK_COLORS.dark.winds.rgb, '20, 184, 166');
+    assert.strictEqual(TRACK_COLORS.dark.brass.rgb, '234, 179, 8');
+    assert.strictEqual(TRACK_COLORS.dark.synth_lead.rgb, '236, 72, 153');
+    assert.strictEqual(TRACK_COLORS.dark.synth_pad.rgb, '168, 85, 247');
+    assert.strictEqual(TRACK_COLORS.dark.chromatic_percussion.rgb, '6, 182, 212');
+    assert.strictEqual(TRACK_COLORS.dark.other.rgb, '100, 116, 139');
+    assert.strictEqual(TRACK_COLORS.dark.vocals.rgb, '56, 189, 248');
+
+    // Ensure distinct base colors across key instruments
+    assert.notStrictEqual(TRACK_COLORS.dark.piano.base, TRACK_COLORS.dark.drums.base);
+    assert.notStrictEqual(TRACK_COLORS.dark.piano.base, TRACK_COLORS.dark.guitar.base);
+    assert.notStrictEqual(TRACK_COLORS.dark.bass.base, TRACK_COLORS.dark.vocals.base);
+  });
+
+  it('provides fallback color token for arbitrary track names', () => {
+    const palette = TRACK_COLORS.dark;
+    const fallbackColor = palette['arbitrary_unknown_track'] || palette.keys;
+    assert.ok(fallbackColor, 'Fallback color must resolve');
+    assert.ok(fallbackColor.base);
+    assert.ok(fallbackColor.rgb);
+  });
+
+  it('defines TOOLTIP_GLYPHS dictionary for all 12 YourMT3 families and keys', () => {
+    assert.ok(TOOLTIP_GLYPHS, 'TOOLTIP_GLYPHS must be exported');
+    const expected = {
+      piano: '🎹 Piano',
+      guitar: '🎸 Guitar',
+      bass: '🎸 Bass',
+      drums: '🥁 Drums',
+      strings: '🎻 Strings',
+      winds: '🎷 Winds',
+      brass: '🎺 Brass',
+      synth_lead: '🎛️ Synth Lead',
+      synth_pad: '✨ Synth Pad',
+      chromatic_percussion: '🔔 Mallet',
+      other: '🪕 Other',
+      vocals: '🎤 Vocals'
+    };
+
+    for (const [family, expectedLabel] of Object.entries(expected)) {
+      assert.strictEqual(TOOLTIP_GLYPHS[family], expectedLabel);
+    }
   });
 });
 

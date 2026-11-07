@@ -4,6 +4,8 @@
  * direct R2 binary uploads, polling, and zero-dependency in-browser MIDI parsing.
  */
 
+import { resolveInstrumentFamily } from './soundfont-engine.js';
+
 export const MAX_AUDIO_DURATION_SEC = 360; // 6 minutes
 export const MAX_FILE_SIZE_BYTES = 36700160; // 35 MB
 
@@ -466,6 +468,8 @@ export function parseMidi(arrayBuffer) {
     const trackEnd = offset + trackLength;
     let currentTick = 0;
     let runningStatus = 0;
+    let currentTrackName = '';
+    const trackEventsStartIdx = allEvents.length;
 
     while (offset < trackEnd && offset < data.byteLength) {
       const delta = readVarLen();
@@ -493,6 +497,18 @@ export function parseMidi(arrayBuffer) {
           const m2 = data.getUint8(offset + 2);
           const usPerQuarter = (m0 << 16) | (m1 << 8) | m2;
           allEvents.push({ tick: currentTick, type: 'tempo', usPerQuarter });
+        } else if (metaType === 0x03) {
+          // Track Name
+          let name = '';
+          for (let i = 0; i < metaLength; i++) {
+            name += String.fromCharCode(data.getUint8(offset + i));
+          }
+          currentTrackName = name;
+          for (let i = trackEventsStartIdx; i < allEvents.length; i++) {
+            if (!allEvents[i].trackName) {
+              allEvents[i].trackName = name;
+            }
+          }
         }
         offset += metaLength;
       } else if (status === 0xF0 || status === 0xF7) {
@@ -508,7 +524,9 @@ export function parseMidi(arrayBuffer) {
           type: velocity > 0 ? 'noteOn' : 'noteOff',
           channel,
           pitch,
-          velocity
+          velocity,
+          trackName: currentTrackName,
+          trackIndex: t
         });
       } else if (eventType === 0x80) {
         // Note Off
@@ -519,9 +537,20 @@ export function parseMidi(arrayBuffer) {
           type: 'noteOff',
           channel,
           pitch,
-          velocity
+          velocity,
+          trackName: currentTrackName,
+          trackIndex: t
         });
-      } else if (eventType === 0xC0 || eventType === 0xD0) {
+      } else if (eventType === 0xC0) {
+        // Program Change
+        const program = data.getUint8(offset++);
+        allEvents.push({
+          tick: currentTick,
+          type: 'programChange',
+          channel,
+          program
+        });
+      } else if (eventType === 0xD0) {
         offset++;
       } else {
         offset += 2;
@@ -530,14 +559,26 @@ export function parseMidi(arrayBuffer) {
     offset = Math.min(trackEnd, data.byteLength);
   }
 
-  // Sort events by tick
-  allEvents.sort((a, b) => a.tick - b.tick);
+  // Sort events by tick, prioritizing tempo and program changes before notes at the same tick
+  const EVENT_ORDER = {
+    tempo: 0,
+    programChange: 1,
+    noteOff: 2,
+    noteOn: 3
+  };
+  allEvents.sort((a, b) => {
+    if (a.tick !== b.tick) return a.tick - b.tick;
+    const ordA = EVENT_ORDER[a.type] ?? 4;
+    const ordB = EVENT_ORDER[b.type] ?? 4;
+    return ordA - ordB;
+  });
 
   let currentTick = 0;
   let currentSec = 0;
   let usPerQuarter = 500000; // default 120 BPM
   const notes = [];
   const openNotes = new Map();
+  const channelPrograms = new Map();
 
   for (const ev of allEvents) {
     const deltaTicks = ev.tick - currentTick;
@@ -548,6 +589,8 @@ export function parseMidi(arrayBuffer) {
 
     if (ev.type === 'tempo') {
       usPerQuarter = ev.usPerQuarter;
+    } else if (ev.type === 'programChange') {
+      channelPrograms.set(ev.channel, ev.program);
     } else if (ev.type === 'noteOn') {
       const key = `${ev.channel}_${ev.pitch}`;
       if (openNotes.has(key)) {
@@ -556,12 +599,19 @@ export function parseMidi(arrayBuffer) {
         prev.duration = Math.max(0.01, prev.end - prev.start);
         notes.push(prev);
       }
+      const currentTrackName = ev.trackName || '';
+      const program = channelPrograms.get(ev.channel);
+      const effectiveTrackName = currentTrackName || (program === undefined && ev.channel === 1 ? 'vocals' : '');
+      const family = resolveInstrumentFamily(program, ev.channel === 9, effectiveTrackName);
+
       openNotes.set(key, {
         pitch: ev.pitch,
         start: Number(currentSec.toFixed(4)),
         velocity: ev.velocity,
         channel: ev.channel,
-        track: getTrackForChannel(ev.channel)
+        track: family,
+        program: program !== undefined ? program : null,
+        trackName: currentTrackName
       });
     } else if (ev.type === 'noteOff') {
       const key = `${ev.channel}_${ev.pitch}`;
@@ -584,7 +634,7 @@ export function parseMidi(arrayBuffer) {
 
   notes.sort((a, b) => (a.start - b.start) || (a.pitch - b.pitch));
 
-  // Partition notes into tracks
+  // Partition notes into dynamic tracks
   const tracks = {
     keys: [],
     vocals: [],
@@ -592,15 +642,17 @@ export function parseMidi(arrayBuffer) {
   };
 
   for (const n of notes) {
-    if (!n.track) {
-      n.track = getTrackForChannel(n.channel);
+    const family = n.track || 'piano';
+    if (!tracks[family]) {
+      tracks[family] = [];
     }
-    if (n.track === 'drums') {
-      tracks.drums.push(n);
-    } else if (n.track === 'vocals') {
-      tracks.vocals.push(n);
-    } else {
-      tracks.keys.push(n);
+    tracks[family].push(n);
+
+    // Backward compatibility: map piano/keys to tracks.keys
+    if (family === 'piano' || family === 'keys') {
+      if (family !== 'keys') {
+        tracks.keys.push(n);
+      }
     }
   }
 

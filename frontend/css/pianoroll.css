@@ -366,4 +366,197 @@ html[data-theme="light"] .track-color-indicator.vocals {
   filter: brightness(1.15);
 }
 
+/* Sheet Music PDF download button */
+.btn-sheet-pdf {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(245, 158, 11, 0.2)) !important;
+  border: 1px solid #ef4444 !important;
+  color: var(--text-main) !important;
+}
+
+.btn-sheet-pdf:hover {
+  filter: brightness(1.15);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+}
+
+/* Sheet Music MusicXML download button */
+.btn-sheet-musicxml {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(59, 130, 246, 0.2)) !important;
+  border: 1px solid #8b5cf6 !important;
+  color: var(--text-main) !important;
+}
+
+.btn-sheet-musicxml:hover {
+  filter: brightness(1.15);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.4);
+}
+
+/* View Switcher Tabs (Piano Roll vs Sheet Music) */
+.view-tabs-bar {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.view-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted, #94a3b8);
+  background: transparent;
+  border: none;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.view-tab-btn:hover {
+  color: var(--text-main, #f8fafc);
+}
+
+.view-tab-btn.active {
+  background: var(--accent-cyan, #06b6d4);
+  color: #041019;
+  box-shadow: 0 0 10px rgba(6, 182, 212, 0.4);
+}
+
+/* A/B Crossfader Slider */
+.crossfader-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+
+.crossfader-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted, #94a3b8);
+  letter-spacing: 0.03em;
+}
+
+.crossfader-slider {
+  width: 90px;
+  height: 4px;
+  accent-color: var(--accent-cyan, #06b6d4);
+  cursor: pointer;
+}
+
+/* Chord Progression Strip */
+.chord-progression-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px 8px 0 0;
+  padding: 6px 12px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.chord-strip-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent-amber, #f59e0b);
+  text-transform: uppercase;
+  padding-right: 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.chord-progression-track {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.chord-badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 8px;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 44px;
+  transition: all 0.15s ease;
+}
+
+.chord-badge:hover {
+  border-color: var(--accent-cyan, #06b6d4);
+  background: rgba(6, 182, 212, 0.15);
+}
+
+.chord-badge.active {
+  border-color: var(--accent-amber, #f59e0b);
+  background: rgba(245, 158, 11, 0.2);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.3);
+}
+
+.chord-symbol {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fff;
+  font-family: monospace;
+}
+
+.chord-measure {
+  font-size: 0.65rem;
+  color: var(--text-muted, #94a3b8);
+}
+
+/* Sheet Music Viewport */
+.sheet-music-viewport {
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 8px;
+  padding: 16px;
+  min-height: 400px;
+  max-height: 700px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.sheet-controls-bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px;
+  background: rgba(241, 245, 249, 0.9);
+  backdrop-filter: blur(4px);
+  border-radius: 6px;
+  z-index: 10;
+  margin-bottom: 8px;
+}
+
+.score-zoom-val {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.osmd-score-container {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
 

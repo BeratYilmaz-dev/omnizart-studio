@@ -356,6 +356,46 @@ describe('Contract Validation', () => {
       assert.strictEqual(res.valid, true);
     });
 
+    it('accepts multiTrackStats with arbitrary YourMT3 instrument families (bass, guitar, brass, synth_lead, etc.)', () => {
+      const payload = {
+        status: 'done',
+        trackMode: 'multitrack',
+        multiTrackStats: {
+          bass: { totalNotes: 140, durationSec: 30.0 },
+          guitar: { totalNotes: 210, durationSec: 30.0 },
+          drums: { totalNotes: 320, durationSec: 30.0 },
+          brass: { totalNotes: 75, durationSec: 30.0 },
+          synth_lead: { totalNotes: 180, minPitch: 60, maxPitch: 84 },
+          strings: { totalNotes: 95 }
+        }
+      };
+      const res = validateCallbackPayload(payload);
+      assert.strictEqual(res.valid, true);
+      assert.strictEqual(res.error, undefined);
+    });
+
+    it('rejects invalid stats in dynamic instrument families (e.g. bass with negative totalNotes or invalid types)', () => {
+      const invalidNegative = {
+        status: 'done',
+        multiTrackStats: {
+          bass: { totalNotes: -5 }
+        }
+      };
+      const res1 = validateCallbackPayload(invalidNegative);
+      assert.strictEqual(res1.valid, false);
+      assert.match(res1.error || '', /multiTrackStats\.bass\.totalNotes/i);
+
+      const invalidType = {
+        status: 'done',
+        multiTrackStats: {
+          guitar: 'not-an-object'
+        }
+      };
+      const res2 = validateCallbackPayload(invalidType);
+      assert.strictEqual(res2.valid, false);
+      assert.match(res2.error || '', /multiTrackStats\.guitar/i);
+    });
+
     it('rejects invalid downloadZipUrl in callback payload', () => {
       const invalid = {
         status: 'done',

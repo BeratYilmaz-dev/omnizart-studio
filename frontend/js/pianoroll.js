@@ -16,18 +16,54 @@ export function isBlackKey(midi) {
   return [1, 3, 6, 8, 10].includes(midi % 12);
 }
 
-// Multi-Track instrument color tokens
+// Multi-Track instrument color tokens for all 12 YourMT3 families + legacy keys
 export const TRACK_COLORS = {
   dark: {
-    keys: { base: '#f59e0b', light: '#fbbf24', border: '#d97706', rgb: '245, 158, 11' },
+    piano: { base: '#f59e0b', light: '#fbbf24', border: '#d97706', rgb: '245, 158, 11' },
+    guitar: { base: '#10b981', light: '#34d399', border: '#059669', rgb: '16, 185, 129' },
+    bass: { base: '#6366f1', light: '#818cf8', border: '#4f46e5', rgb: '99, 102, 241' },
     drums: { base: '#f43f5e', light: '#fb7185', border: '#e11d48', rgb: '244, 63, 94' },
-    vocals: { base: '#06b6d4', light: '#22d3ee', border: '#0891b2', rgb: '6, 182, 212' },
+    strings: { base: '#8b5cf6', light: '#a78bfa', border: '#7c3aed', rgb: '139, 92, 246' },
+    winds: { base: '#14b8a6', light: '#2dd4bf', border: '#0d9488', rgb: '20, 184, 166' },
+    brass: { base: '#eab308', light: '#facc15', border: '#ca8a04', rgb: '234, 179, 8' },
+    synth_lead: { base: '#ec4899', light: '#f472b6', border: '#db2777', rgb: '236, 72, 153' },
+    synth_pad: { base: '#a855f7', light: '#c084fc', border: '#9333ea', rgb: '168, 85, 247' },
+    chromatic_percussion: { base: '#06b6d4', light: '#22d3ee', border: '#0891b2', rgb: '6, 182, 212' },
+    other: { base: '#64748b', light: '#94a3b8', border: '#475569', rgb: '100, 116, 139' },
+    vocals: { base: '#38bdf8', light: '#7dd3fc', border: '#0284c7', rgb: '56, 189, 248' },
+    keys: { base: '#f59e0b', light: '#fbbf24', border: '#d97706', rgb: '245, 158, 11' },
   },
   light: {
-    keys: { base: '#d97706', light: '#b45309', border: '#92400e', rgb: '217, 119, 6' },
+    piano: { base: '#d97706', light: '#b45309', border: '#92400e', rgb: '217, 119, 6' },
+    guitar: { base: '#059669', light: '#047857', border: '#065f46', rgb: '5, 150, 105' },
+    bass: { base: '#4f46e5', light: '#4338ca', border: '#3730a3', rgb: '79, 70, 229' },
     drums: { base: '#e11d48', light: '#be123c', border: '#9f1239', rgb: '225, 29, 72' },
-    vocals: { base: '#0891b2', light: '#0e7490', border: '#155e75', rgb: '8, 145, 178' },
+    strings: { base: '#7c3aed', light: '#6d28d9', border: '#5b21b6', rgb: '124, 58, 237' },
+    winds: { base: '#0d9488', light: '#0f766e', border: '#115e59', rgb: '13, 148, 136' },
+    brass: { base: '#ca8a04', light: '#a16207', border: '#854d0e', rgb: '202, 138, 4' },
+    synth_lead: { base: '#db2777', light: '#be185d', border: '#9d174d', rgb: '219, 39, 119' },
+    synth_pad: { base: '#9333ea', light: '#7e22ce', border: '#6b21a8', rgb: '147, 51, 234' },
+    chromatic_percussion: { base: '#0891b2', light: '#0e7490', border: '#155e75', rgb: '8, 145, 178' },
+    other: { base: '#475569', light: '#334155', border: '#1e293b', rgb: '71, 85, 105' },
+    vocals: { base: '#0284c7', light: '#0369a1', border: '#075985', rgb: '2, 132, 199' },
+    keys: { base: '#d97706', light: '#b45309', border: '#92400e', rgb: '217, 119, 6' },
   },
+};
+
+export const TOOLTIP_GLYPHS = {
+  piano: '🎹 Piano',
+  guitar: '🎸 Guitar',
+  bass: '🎸 Bass',
+  drums: '🥁 Drums',
+  strings: '🎻 Strings',
+  winds: '🎷 Winds',
+  brass: '🎺 Brass',
+  synth_lead: '🎛️ Synth Lead',
+  synth_pad: '✨ Synth Pad',
+  chromatic_percussion: '🔔 Mallet',
+  other: '🪕 Other',
+  vocals: '🎤 Vocals',
+  keys: '🎹 Keys'
 };
 
 export class PianoRoll {
@@ -488,7 +524,7 @@ export class PianoRoll {
       if (this.onNoteAudition) {
         this.onNoteAudition(clickedNote.pitch, clickedNote.velocity, clickedNote.track);
       } else if (this.synth) {
-        this.synth.triggerNote(clickedNote.pitch, clickedNote.velocity, 0.45);
+        this.synth.triggerNote(clickedNote.pitch, clickedNote.velocity, 0.45, clickedNote.track);
       }
       this.onNoteSelectCallback?.(clickedNote);
       this.render();
@@ -935,9 +971,8 @@ export class PianoRoll {
     );
     const y = Math.max(this.rulerHeight + 8, this.midiToY(note.pitch) - 58);
     const freq = (440 * Math.pow(2, (note.pitch - 69) / 12)).toFixed(1);
-    const track = note.track || 'keys';
-    const glyphs = { keys: '🎹 Keys', drums: '🥁 Drums', vocals: '🎤 Vocals' };
-    const trackLabel = glyphs[track] || '🎹 Keys';
+    const track = note.track || 'piano';
+    const trackLabel = TOOLTIP_GLYPHS[track] || TOOLTIP_GLYPHS.keys || '🎹 Piano';
 
     ctx.fillStyle = isLight ? '#ffffff' : '#181b22';
     ctx.strokeStyle = isLight ? '#cbd5e1' : '#38bdf8';

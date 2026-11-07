@@ -122,6 +122,10 @@ describe('Jobs Route Updates (MultiTrack & Stems ZIP)', () => {
       assert.strictEqual(dispatch.jobId, jobId);
       assert.strictEqual(dispatch.model, 'MultiTrack');
       assert.ok(dispatch.zipPutUrl, 'Expected zipPutUrl to be dispatched for MultiTrack');
+      assert.ok(dispatch.pdfPutUrl, 'Expected pdfPutUrl to be dispatched');
+      assert.ok(dispatch.pdfPutUrl.includes(`sheets/${jobId}.pdf`));
+      assert.ok(dispatch.musicxmlPutUrl, 'Expected musicxmlPutUrl to be dispatched');
+      assert.ok(dispatch.musicxmlPutUrl.includes(`sheets/${jobId}.musicxml`));
       assert.ok(
         dispatch.zipPutUrl.includes(`stems/${jobId}.zip`),
         `Expected zipPutUrl to contain stems/${jobId}.zip, got: ${dispatch.zipPutUrl}`
@@ -194,6 +198,8 @@ describe('Jobs Route Updates (MultiTrack & Stems ZIP)', () => {
       assert.strictEqual(data.status, 'done');
       assert.strictEqual(data.trackMode, 'multitrack');
       assert.ok(data.downloadMidiUrl?.includes(`midi/${jobId}.mid`));
+      assert.ok(data.downloadPdfUrl?.includes(`sheets/${jobId}.pdf`));
+      assert.ok(data.downloadMusicxmlUrl?.includes(`sheets/${jobId}.musicxml`));
       assert.ok(
         data.downloadZipUrl?.includes(`stems/${jobId}.zip`),
         `Expected downloadZipUrl to contain stems/${jobId}.zip, got: ${data.downloadZipUrl}`
@@ -227,6 +233,78 @@ describe('Jobs Route Updates (MultiTrack & Stems ZIP)', () => {
       assert.strictEqual(data.trackMode, 'single');
       assert.ok(data.downloadMidiUrl?.includes(`midi/${jobId}.mid`));
       assert.strictEqual(data.downloadZipUrl, undefined);
+    });
+  });
+
+  describe('Cloudflare Workers Gateways: /audio, /sheets/xml, /sheets/pdf', () => {
+    it('GET /api/jobs/:id/audio returns 302 redirect to presigned audio download or streams audio', async () => {
+      const jobId = 'test-audio-gw';
+      await jobRepo.create({
+        id: jobId,
+        status: 'done',
+        model: 'Piano',
+        audioFilename: 'piano.mp3',
+        durationSec: 120,
+        sizeBytes: 5000000,
+        createdAt: 1000,
+        updatedAt: 2000,
+      });
+
+      const res = await app.request(`/api/jobs/${jobId}/audio`);
+      assert.strictEqual(res.status, 302);
+      const location = res.headers.get('Location');
+      assert.ok(location?.includes(`raw/${jobId}.audio`));
+    });
+
+    it('GET /api/jobs/:id/sheets/xml returns 302 or 200 with XML content-type and CORS', async () => {
+      const jobId = 'test-sheets-gw';
+      await jobRepo.create({
+        id: jobId,
+        status: 'done',
+        model: 'MultiTrack',
+        audioFilename: 'song.mp3',
+        durationSec: 180,
+        sizeBytes: 8000000,
+        createdAt: 1000,
+        updatedAt: 2000,
+      });
+
+      const res = await app.request(`/api/jobs/${jobId}/sheets/xml`);
+      assert.ok(res.status === 200 || res.status === 302);
+      if (res.status === 302) {
+        const location = res.headers.get('Location');
+        assert.ok(location?.includes(`sheets/${jobId}.musicxml`));
+      }
+    });
+
+    it('GET /api/jobs/:id/sheets/pdf returns 302 or 200 for PDF download', async () => {
+      const jobId = 'test-pdf-gw';
+      await jobRepo.create({
+        id: jobId,
+        status: 'done',
+        model: 'MultiTrack',
+        audioFilename: 'song.mp3',
+        durationSec: 180,
+        sizeBytes: 8000000,
+        createdAt: 1000,
+        updatedAt: 2000,
+      });
+
+      const res = await app.request(`/api/jobs/${jobId}/sheets/pdf`);
+      assert.ok(res.status === 200 || res.status === 302);
+      if (res.status === 302) {
+        const location = res.headers.get('Location');
+        assert.ok(location?.includes(`sheets/${jobId}.pdf`));
+      }
+    });
+
+    it('returns 404 if job does not exist for gateway endpoints', async () => {
+      const res1 = await app.request('/api/jobs/nonexistent/audio');
+      assert.strictEqual(res1.status, 404);
+      const res2 = await app.request('/api/jobs/nonexistent/sheets/xml');
+      assert.strictEqual(res2.status, 404);
+      const res3 = await app.request('/api/jobs/nonexistent/sheets/pdf');
+      assert.strictEqual(res3.status, 404);
     });
   });
 });

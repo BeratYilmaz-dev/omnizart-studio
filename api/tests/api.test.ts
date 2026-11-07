@@ -374,6 +374,7 @@ describe('Omnizart API Handler Tests', () => {
       assert.ok(d.stemPutUrls.keys?.includes(`audio/${jobId}_keys.mp3`));
       assert.ok(d.stemPutUrls.vocals?.includes(`audio/${jobId}_vocals.mp3`));
       assert.ok(d.stemPutUrls.drums?.includes(`audio/${jobId}_drums.mp3`));
+      assert.ok(d.stemPutUrls.strings?.includes(`audio/${jobId}_strings.mp3`));
       assert.strictEqual(d.preferredInstrument, 'violin');
     });
 
@@ -589,6 +590,69 @@ describe('Omnizart API Handler Tests', () => {
       assert.ok(data.stemAudioUrls.keys?.includes(`audio/${jobId}_keys.mp3`));
       assert.ok(data.stemAudioUrls.vocals?.includes(`audio/${jobId}_vocals.mp3`));
       assert.ok(data.stemAudioUrls.drums?.includes(`audio/${jobId}_drums.mp3`));
+    });
+
+    it('supports dynamic 12-family multiTrackStats and generates stemAudioUrls for all stems', async () => {
+      const jobId = 'job-12-family-multitrack';
+      await jobRepo.create({
+        id: jobId,
+        status: 'created',
+        model: 'MultiTrack',
+        trackMode: 'multitrack',
+        audioFilename: 'full-orchestra.mp3',
+        durationSec: 120,
+        sizeBytes: 8000000,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+
+      const multiTrackStats = {
+        bass: { totalNotes: 140, durationSec: 120, minPitch: 28, maxPitch: 55 },
+        guitar: { totalNotes: 210, durationSec: 120, minPitch: 40, maxPitch: 76 },
+        drums: { totalNotes: 320, durationSec: 120 },
+        brass: { totalNotes: 85, durationSec: 100, minPitch: 48, maxPitch: 72 },
+        strings: { totalNotes: 190, durationSec: 120, minPitch: 36, maxPitch: 84 },
+        synth_lead: { totalNotes: 110, durationSec: 90, minPitch: 60, maxPitch: 88 },
+      };
+
+      const callbackRes = await app.request(
+        `/api/internal/jobs/${jobId}/callback`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${CF_CALLBACK_SECRET}`,
+          },
+          body: JSON.stringify({
+            status: 'done',
+            hasAudioStems: true,
+            trackMode: 'multitrack',
+            midiStats: { totalNotes: 1055, durationSec: 120 },
+            multiTrackStats,
+          }),
+        },
+        { CF_CALLBACK_SECRET }
+      );
+      assert.strictEqual(callbackRes.status, 200);
+
+      const savedJob = await jobRepo.findById(jobId);
+      assert.strictEqual(savedJob?.status, 'done');
+      assert.deepStrictEqual(savedJob?.multiTrackStats, multiTrackStats);
+
+      const getRes = await app.request(`/api/jobs/${jobId}`);
+      assert.strictEqual(getRes.status, 200);
+      const data = (await getRes.json()) as JobStatusResponse;
+
+      assert.strictEqual(data.status, 'done');
+      assert.strictEqual(data.trackMode, 'multitrack');
+      assert.deepStrictEqual(data.multiTrackStats, multiTrackStats);
+      assert.ok(data.stemAudioUrls);
+      assert.ok(data.stemAudioUrls.bass?.includes(`audio/${jobId}_bass.mp3`));
+      assert.ok(data.stemAudioUrls.guitar?.includes(`audio/${jobId}_guitar.mp3`));
+      assert.ok(data.stemAudioUrls.drums?.includes(`audio/${jobId}_drums.mp3`));
+      assert.ok(data.stemAudioUrls.brass?.includes(`audio/${jobId}_brass.mp3`));
+      assert.ok(data.stemAudioUrls.strings?.includes(`audio/${jobId}_strings.mp3`));
+      assert.ok(data.stemAudioUrls.synth_lead?.includes(`audio/${jobId}_synth_lead.mp3`));
     });
 
     it('returns status, error, and stageMessage for failed job', async () => {

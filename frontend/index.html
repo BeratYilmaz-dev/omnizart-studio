@@ -248,6 +248,16 @@
             <h2 id="resultTrackTitle" data-i18n="resultTitle">Transcription Complete</h2>
             <p id="resultTrackMeta">Model: Standard · Polyphonic MIDI generated</p>
           </div>
+          <div class="view-tabs-bar" id="viewTabsBar">
+            <button type="button" class="view-tab-btn active" id="tabPianoRoll" data-view="pianoroll">
+              <i class="fa-solid fa-bars-staggered"></i>
+              <span data-i18n="tabPianoRoll">Piano Roll</span>
+            </button>
+            <button type="button" class="view-tab-btn" id="tabSheetMusic" data-view="sheetmusic">
+              <i class="fa-solid fa-music"></i>
+              <span data-i18n="tabSheetMusic">Sheet Music</span>
+            </button>
+          </div>
           <div class="results-actions">
             <a id="downloadMidiBtn" href="#" class="btn-primary-pill" download="omnizart_transcription.mid">
               <i class="fa-solid fa-arrow-down"></i>
@@ -256,6 +266,14 @@
             <a id="downloadZipBtn" href="#" class="btn-primary-pill btn-stems-zip" download="omnizart_stems.zip" style="display: none;">
               <i class="fa-solid fa-file-zipper"></i>
               <span data-i18n="btnDownloadZip">Download Stems (.zip)</span>
+            </a>
+            <a id="downloadPdfBtn" href="#" class="btn-primary-pill btn-sheet-pdf" download="omnizart_score.pdf" target="_blank" rel="noopener noreferrer" style="display: none;">
+              <i class="fa-solid fa-file-pdf"></i>
+              <span data-i18n="btnDownloadPdf">Sheet Music (.pdf)</span>
+            </a>
+            <a id="downloadMusicxmlBtn" href="#" class="btn-primary-pill btn-sheet-musicxml" download="omnizart_score.musicxml" target="_blank" rel="noopener noreferrer" style="display: none;">
+              <i class="fa-solid fa-file-code"></i>
+              <span data-i18n="btnDownloadMusicxml">MusicXML</span>
             </a>
             <button type="button" class="btn-ai-analyze" id="btnAiAnalyze" title="AI Music Theory & Harmony" data-i18n-title="tooltipAiAnalyze" disabled>
               <i class="fa-solid fa-wand-magic-sparkles sparkle-icon"></i>
@@ -393,7 +411,13 @@
             <button class="transport-btn-sub" id="btnClearCanvas" title="Clear Canvas" data-i18n-title="tip_clear_canvas"><i class="fa-solid fa-rotate-right"></i></button>
           </div>
 
-          <!-- Volume Control -->
+          <!-- Volume & A/B Crossfader Controls -->
+          <div class="transport-cluster crossfader-cluster" id="crossfaderContainer">
+            <span class="crossfader-label" data-i18n="crossfadeOriginal">Original</span>
+            <input type="range" id="crossfaderSlider" class="crossfader-slider" min="0" max="1" step="0.01" value="1" title="A/B Mix: Original vs Stems">
+            <span class="crossfader-label" data-i18n="crossfadeTranscribed">Stems</span>
+          </div>
+
           <div class="transport-cluster">
             <div class="volume-control">
               <i class="fa-solid fa-volume-high volume-icon"></i>
@@ -453,9 +477,32 @@
           </div>
         </div>
 
+        <!-- Chord Progression Strip (Algorithmic Harmonic Analysis) -->
+        <div id="chordProgressionStrip" class="chord-progression-strip" style="display: none;">
+          <div class="chord-strip-header">
+            <i class="fa-solid fa-guitar"></i>
+            <span data-i18n="lblChords">Chords</span>
+          </div>
+          <div id="chordProgressionTrack" class="chord-progression-track"></div>
+        </div>
+
         <!-- Canvas Piano Roll Viewport -->
-        <div class="roll-viewport">
+        <div class="roll-viewport" id="pianoRollViewport">
           <canvas id="pianoRollCanvas"></canvas>
+        </div>
+
+        <!-- Interactive Sheet Music Viewport (OpenSheetMusicDisplay) -->
+        <div id="sheetMusicViewport" class="sheet-music-viewport" style="display: none;">
+          <div class="sheet-controls-bar">
+            <button type="button" class="transport-btn-sub" id="btnScoreZoomOut" title="Zoom Out" data-i18n-title="tipScoreZoomOut">
+              <i class="fa-solid fa-minus"></i>
+            </button>
+            <span id="scoreZoomLabel" class="score-zoom-val">100%</span>
+            <button type="button" class="transport-btn-sub" id="btnScoreZoomIn" title="Zoom In" data-i18n-title="tipScoreZoomIn">
+              <i class="fa-solid fa-plus"></i>
+            </button>
+          </div>
+          <div id="osmdScoreContainer" class="osmd-score-container"></div>
         </div>
 
         <!-- DAW Statistics Footer -->
@@ -534,6 +581,9 @@
 
   <!-- Studio Toast Notification Container -->
   <div class="studio-toast" id="studioToast"></div>
+
+  <!-- OpenSheetMusicDisplay (OSMD) Interactive Score Engraver -->
+  <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.6/build/opensheetmusicdisplay.min.js" defer></script>
 
   <!-- SoundFonts: Alexander Holm Salamander Grand Piano & Acoustic Drums (Pre-loaded / Fallback) -->
   <script src="assets/soundfonts/acoustic_grand_piano-mp3.js" defer></script>

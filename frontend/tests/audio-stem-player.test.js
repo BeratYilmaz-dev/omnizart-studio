@@ -226,6 +226,121 @@ describe('AudioStemPlayer Synchronized Playback Engine', () => {
     assert.strictEqual(player.isMuted, false);
     assert.strictEqual(player.masterGain.gain.targetValue, 0.5);
   });
+
+  it('loads and plays dynamic 12-family stems (including strings) without hardcoded 3-stem limit', async () => {
+    const player = new AudioStemPlayer(mockCtx);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(512),
+    });
+
+    try {
+      const loaded = await player.loadStems({
+        keys: 'https://cdn.test/keys.mp3',
+        strings: 'https://cdn.test/strings.mp3',
+        bass: 'https://cdn.test/bass.mp3',
+        brass: 'https://cdn.test/brass.mp3',
+      });
+      assert.strictEqual(loaded, true);
+      assert.ok(player.buffers.strings, 'strings stem buffer should be loaded');
+      assert.ok(player.buffers.bass, 'bass stem buffer should be loaded');
+      assert.ok(player.buffers.brass, 'brass stem buffer should be loaded');
+      assert.ok(player.trackGains.strings, 'strings gain node should be created');
+
+      player.play(0);
+      assert.strictEqual(player.isPlaying, true);
+      // keys, strings, bass, brass = 4 sources
+      assert.strictEqual(mockCtx._sourcesCreated.length, 4);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('mutes and solos strings and other dynamic tracks via setTrackMute, setTrackSolo, and setTrackState', () => {
+    const player = new AudioStemPlayer(mockCtx);
+    player.getOrCreateTrackGain('strings');
+
+    player.setTrackMute('strings', true);
+    assert.strictEqual(player.trackGains.strings.gain.targetValue, 0.0);
+
+    player.setTrackMute('strings', false);
+    assert.strictEqual(player.trackGains.strings.gain.targetValue, 1.0);
+
+    player.setTrackSolo('strings', true);
+    assert.strictEqual(player.trackGains.strings.gain.targetValue, 1.0);
+    assert.strictEqual(player.trackGains.keys.gain.targetValue, 0.0);
+
+    // setTrackState bulk update
+    player.setTrackState({
+      muted: { strings: true },
+      soloed: { strings: false },
+    });
+    assert.strictEqual(player.trackGains.strings.gain.targetValue, 0.0);
+  });
+
+  describe('Dual-Bus Synchronized A/B Crossfader', () => {
+    it('initializes with stemsMasterGain and originalGain connected to masterGain', () => {
+      const player = new AudioStemPlayer(mockCtx);
+      assert.ok(player.originalGain, 'originalGain should exist');
+      assert.ok(player.stemsMasterGain, 'stemsMasterGain should exist');
+      assert.strictEqual(player.crossfadePosition, 1.0); // Defaults to transcribed stems
+    });
+
+    it('setCrossfade adjusts originalGain and stemsMasterGain with equal-power curves', () => {
+      const player = new AudioStemPlayer(mockCtx);
+
+      // 1.0 = 100% Transcribed stems
+      player.setCrossfade(1.0);
+      assert.strictEqual(player.crossfadePosition, 1.0);
+      assert.strictEqual(player.originalGain.gain.targetValue, 0.0);
+      assert.strictEqual(player.stemsMasterGain.gain.targetValue, 1.0);
+
+      // 0.0 = 100% Original audio
+      player.setCrossfade(0.0);
+      assert.strictEqual(player.crossfadePosition, 0.0);
+      assert.strictEqual(player.originalGain.gain.targetValue, 1.0);
+      assert.strictEqual(player.stemsMasterGain.gain.targetValue, 0.0);
+
+      // 0.5 = Equal-power center
+      player.setCrossfade(0.5);
+      const expectedCenter = Math.cos(0.5 * 0.5 * Math.PI); // cos(pi/4) ~= 0.7071
+      assert.ok(Math.abs(player.originalGain.gain.targetValue - expectedCenter) < 0.01);
+      assert.ok(Math.abs(player.stemsMasterGain.gain.targetValue - expectedCenter) < 0.01);
+    });
+
+    it('loadOriginalAudio loads buffer and play() starts both original and stems simultaneously', () => {
+      const player = new AudioStemPlayer(mockCtx);
+      const mockOriginalBuffer = { duration: 50.0 };
+      player.buffers.keys = { duration: 50.0 };
+      player.duration = 50.0;
+
+      player.loadOriginalAudio(mockOriginalBuffer);
+      assert.strictEqual(player.hasOriginalAudio(), true);
+
+      player.play(0);
+      assert.strictEqual(player.isPlaying, true);
+      // 1 stem source + 1 original audio source = 2 sources created
+      assert.strictEqual(mockCtx._sourcesCreated.length, 2);
+    });
+
+    it('seek() restarts both original audio source and stem sources at the seek offset', () => {
+      const player = new AudioStemPlayer(mockCtx);
+      player.buffers.keys = { duration: 60.0 };
+      player.loadOriginalAudio({ duration: 60.0 });
+      player.duration = 60.0;
+
+      player.play(0);
+      assert.strictEqual(mockCtx._sourcesCreated.length, 2);
+
+      player.seek(15.0);
+      // Previous 2 sources stopped, 2 new sources started
+      assert.strictEqual(mockCtx._sourcesCreated.length, 4);
+      assert.strictEqual(mockCtx._sourcesCreated[2].startOffset, 15.0);
+      assert.strictEqual(mockCtx._sourcesCreated[3].startOffset, 15.0);
+    });
+  });
 });
 
 describe('AuditionSynth Preview Player', () => {

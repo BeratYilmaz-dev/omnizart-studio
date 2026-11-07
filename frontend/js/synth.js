@@ -8,7 +8,7 @@
  */
 
 import { isTrackAudible } from './api-client.js';
-import { SoundFontEngine } from './soundfont-engine.js';
+import { SoundFontEngine, resolveInstrumentFamily } from './soundfont-engine.js';
 
 /**
  * Standard General MIDI Percussion pitch mapping to DrumMachine element names
@@ -415,11 +415,15 @@ export class StudioSynth {
       if (track === 'drums') {
         return this.soundFontEngine.triggerSampleDrum(pitch, velocity);
       }
-      let inst = 'acoustic_grand_piano';
-      if (track === 'vocals') inst = 'choir_aahs';
-      else if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
-      else if (this.preset === 'violin') inst = 'violin';
-      else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      let inst = track || 'piano';
+      if (track === 'keys' || track === 'piano') {
+        inst = 'acoustic_grand_piano';
+        if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
+        else if (this.preset === 'violin') inst = 'violin';
+        else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      } else if (track === 'vocals') {
+        inst = 'choir_aahs';
+      }
       return this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, inst, track);
     }
 
@@ -496,6 +500,12 @@ export class StudioSynth {
       if (this.preset === 'synth') {
         osc1.type = 'sawtooth';
         osc2.type = 'square';
+      } else if (this.preset === 'violin' || track === 'strings') {
+        osc1.type = 'sawtooth';
+        osc2.type = 'triangle';
+      } else if (this.preset === 'guitar' || track === 'guitar') {
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
       } else if (this.preset === 'bell') {
         osc1.type = 'sine';
         osc2.type = 'sine';
@@ -790,11 +800,15 @@ export class StudioSynth {
         this.soundFontEngine.triggerSampleDrum(note.pitch, note.velocity);
         return;
       }
-      let inst = 'acoustic_grand_piano';
-      if (track === 'vocals') inst = 'choir_aahs';
-      else if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
-      else if (this.preset === 'violin') inst = 'violin';
-      else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      let inst = track || 'piano';
+      if (track === 'keys' || track === 'piano') {
+        inst = 'acoustic_grand_piano';
+        if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
+        else if (this.preset === 'violin') inst = 'violin';
+        else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      } else if (track === 'vocals') {
+        inst = 'choir_aahs';
+      }
       const dur = (note.end && note.start) ? Math.max(0.1, note.end - note.start) : 0.4;
       const voiceHandle = this.soundFontEngine.triggerSampleNote(note.pitch, note.velocity, dur, inst, track);
       if (voiceHandle) {
@@ -881,6 +895,12 @@ export class StudioSynth {
       if (this.preset === 'synth') {
         osc1.type = 'sawtooth';
         osc2.type = 'square';
+      } else if (this.preset === 'violin' || track === 'strings') {
+        osc1.type = 'sawtooth';
+        osc2.type = 'triangle';
+      } else if (this.preset === 'guitar' || track === 'guitar') {
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
       } else if (this.preset === 'bell') {
         osc1.type = 'sine';
         osc2.type = 'sine';
@@ -1262,7 +1282,13 @@ export class AudioStemPlayer {
     }
 
     this.masterGain = null;
+    this.stemsMasterGain = null;
+    this.originalGain = null;
     this.limiter = null;
+    this.originalAudioBuffer = null;
+    this.originalAudioSource = null;
+    this.crossfadePosition = 1.0; // 0.0 = 100% Original, 1.0 = 100% Transcribed stems
+
     this.trackGains = {
       keys: null,
       drums: null,
@@ -1307,11 +1333,46 @@ export class AudioStemPlayer {
     }
   }
 
+  getOrCreateTrackGain(track) {
+    const trackKey = track || 'keys';
+    if (this.trackGains[trackKey]) {
+      return this.trackGains[trackKey];
+    }
+    if (!this.ctx) return null;
+    if (!this.masterGain || !this.stemsMasterGain) {
+      this._initAudioGraph();
+    }
+    const g = this.ctx.createGain();
+    g.gain.value = 1.0;
+    if (this.stemsMasterGain) {
+      g.connect(this.stemsMasterGain);
+    } else if (this.masterGain) {
+      g.connect(this.masterGain);
+    }
+    this.trackGains[trackKey] = g;
+    if (this.trackMute[trackKey] === undefined) {
+      this.trackMute[trackKey] = false;
+    }
+    if (this.trackSolo[trackKey] === undefined) {
+      this.trackSolo[trackKey] = false;
+    }
+    return g;
+  }
+
   _initAudioGraph() {
     if (!this.ctx) return;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.isMuted ? 0 : this.volume;
+
+    this.stemsMasterGain = this.ctx.createGain();
+    this.stemsMasterGain.gain.value = 1.0;
+
+    this.originalGain = this.ctx.createGain();
+    this.originalGain.gain.value = 0.0;
+
+    this.stemsMasterGain.connect(this.masterGain);
+    this.originalGain.connect(this.masterGain);
 
     this.limiter = this.ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -3;
@@ -1324,15 +1385,96 @@ export class AudioStemPlayer {
     this.limiter.connect(this.ctx.destination);
 
     for (const track of ['keys', 'drums', 'vocals']) {
-      const g = this.ctx.createGain();
-      g.gain.value = 1.0;
-      g.connect(this.masterGain);
-      this.trackGains[track] = g;
+      this.getOrCreateTrackGain(track);
     }
   }
 
+  /**
+   * Set equal-power crossfade position between original audio (0.0) and transcribed stems (1.0).
+   * @param {number} val - 0.0 (original) to 1.0 (transcribed stems)
+   */
+  setCrossfade(val) {
+    const clamped = Math.max(0, Math.min(1, typeof val === 'number' ? val : 1.0));
+    this.crossfadePosition = clamped;
+
+    if (!this.originalGain || !this.stemsMasterGain || !this.ctx) return;
+
+    // Equal-power crossfade curves: cos(val * pi/2) and sin(val * pi/2)
+    let originalVol = Math.cos(clamped * 0.5 * Math.PI);
+    let stemsVol = Math.sin(clamped * 0.5 * Math.PI);
+    if (clamped >= 1.0) {
+      originalVol = 0.0;
+      stemsVol = 1.0;
+    } else if (clamped <= 0.0) {
+      originalVol = 1.0;
+      stemsVol = 0.0;
+    }
+
+    const now = this.ctx.currentTime;
+    if (typeof this.originalGain.gain.setTargetAtTime === 'function') {
+      this.originalGain.gain.setTargetAtTime(originalVol, now, 0.005);
+      this.stemsMasterGain.gain.setTargetAtTime(stemsVol, now, 0.005);
+    } else {
+      this.originalGain.gain.value = originalVol;
+      this.stemsMasterGain.gain.value = stemsVol;
+    }
+  }
+
+  /**
+   * Load original uploaded audio source into dual-bus player.
+   * Accepts either an already decoded AudioBuffer or a URL string.
+   * @param {AudioBuffer|string} bufferOrUrl
+   */
+  async loadOriginalAudio(bufferOrUrl) {
+    if (!bufferOrUrl) {
+      this.originalAudioBuffer = null;
+      return false;
+    }
+
+    if (typeof bufferOrUrl === 'object' && typeof bufferOrUrl.duration === 'number') {
+      this.originalAudioBuffer = bufferOrUrl;
+      if (bufferOrUrl.duration > this.duration) {
+        this.duration = bufferOrUrl.duration;
+      }
+      return true;
+    }
+
+    if (typeof bufferOrUrl === 'string') {
+      if (!this.ctx && typeof window !== 'undefined') {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          this.ctx = new AudioContextClass();
+          this._initAudioGraph();
+        }
+      }
+      if (!this.ctx) return false;
+
+      try {
+        const resp = await fetch(bufferOrUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const ab = await resp.arrayBuffer();
+        const decoded = await this.ctx.decodeAudioData(ab);
+        this.originalAudioBuffer = decoded;
+        if (decoded.duration > this.duration) {
+          this.duration = decoded.duration;
+        }
+        return true;
+      } catch (err) {
+        console.warn('[AudioStemPlayer] Failed to load original audio:', err);
+        this.originalAudioBuffer = null;
+        return false;
+      }
+    }
+
+    return false;
+  }
+
+  hasOriginalAudio() {
+    return Boolean(this.originalAudioBuffer);
+  }
+
   isLoaded() {
-    return Object.values(this.buffers).some((buf) => buf !== null);
+    return Object.values(this.buffers).some((buf) => buf !== null) || Boolean(this.originalAudioBuffer);
   }
 
   isStemLoaded(track) {
@@ -1349,9 +1491,10 @@ export class AudioStemPlayer {
     }
     if (!this.ctx) return false;
 
-    const tracks = ['keys', 'drums', 'vocals'];
-    const loadPromises = tracks.map(async (track) => {
-      const url = stemUrls[track];
+    const stemKeys = Array.from(new Set([...Object.keys(stemUrls || {}), 'keys', 'drums', 'vocals']));
+    const loadPromises = stemKeys.map(async (track) => {
+      this.getOrCreateTrackGain(track);
+      const url = stemUrls ? stemUrls[track] : null;
       if (!url) {
         this.buffers[track] = null;
         return null;
@@ -1398,19 +1541,27 @@ export class AudioStemPlayer {
     if (onProgress) this.onProgressCallback = onProgress;
     if (onEnded) this.onEndedCallback = onEnded;
 
-    const tracks = ['keys', 'drums', 'vocals'];
     let primarySource = null;
 
-    for (const track of tracks) {
-      const buffer = this.buffers[track];
+    for (const [track, buffer] of Object.entries(this.buffers)) {
       if (!buffer) continue;
 
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
-      src.connect(this.trackGains[track]);
+      const gainNode = this.getOrCreateTrackGain(track);
+      src.connect(gainNode);
       src.start(this.ctx.currentTime, offset);
       this.sources[track] = src;
       if (!primarySource) primarySource = src;
+    }
+
+    if (this.originalAudioBuffer && this.originalGain) {
+      const origSrc = this.ctx.createBufferSource();
+      origSrc.buffer = this.originalAudioBuffer;
+      origSrc.connect(this.originalGain);
+      origSrc.start(this.ctx.currentTime, offset);
+      this.originalAudioSource = origSrc;
+      if (!primarySource) primarySource = origSrc;
     }
 
     if (primarySource) {
@@ -1426,11 +1577,20 @@ export class AudioStemPlayer {
       };
     }
 
+    this._updateTrackGains();
     this._startProgressLoop();
   }
 
   _stopSources() {
-    for (const track of ['keys', 'drums', 'vocals']) {
+    if (this.originalAudioSource) {
+      try {
+        this.originalAudioSource.onended = null;
+        this.originalAudioSource.stop();
+      } catch (_) {}
+      this.originalAudioSource = null;
+    }
+
+    for (const track of Object.keys(this.sources)) {
       const src = this.sources[track];
       if (src) {
         try {
@@ -1519,17 +1679,34 @@ export class AudioStemPlayer {
   }
 
   setTrackMute(track, isMuted) {
-    if (this.trackMute[track] !== undefined) {
-      this.trackMute[track] = Boolean(isMuted);
-      this._updateTrackGains();
-    }
+    const trackKey = track || 'keys';
+    this.getOrCreateTrackGain(trackKey);
+    this.trackMute[trackKey] = Boolean(isMuted);
+    this._updateTrackGains();
   }
 
   setTrackSolo(track, isSoloed) {
-    if (this.trackSolo[track] !== undefined) {
-      this.trackSolo[track] = Boolean(isSoloed);
-      this._updateTrackGains();
+    const trackKey = track || 'keys';
+    this.getOrCreateTrackGain(trackKey);
+    this.trackSolo[trackKey] = Boolean(isSoloed);
+    this._updateTrackGains();
+  }
+
+  setTrackState(state) {
+    if (!state) return;
+    if (state.muted) {
+      for (const [t, m] of Object.entries(state.muted)) {
+        this.getOrCreateTrackGain(t);
+        this.trackMute[t] = Boolean(m);
+      }
     }
+    if (state.soloed) {
+      for (const [t, s] of Object.entries(state.soloed)) {
+        this.getOrCreateTrackGain(t);
+        this.trackSolo[t] = Boolean(s);
+      }
+    }
+    this._updateTrackGains();
   }
 
   setVolume(val) {
@@ -1552,8 +1729,7 @@ export class AudioStemPlayer {
   _updateTrackGains() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    for (const track of ['keys', 'drums', 'vocals']) {
-      const gNode = this.trackGains[track];
+    for (const [track, gNode] of Object.entries(this.trackGains)) {
       if (!gNode) continue;
       const audible = isTrackAudible(track, {
         muted: this.trackMute,
@@ -1619,13 +1795,21 @@ export class AuditionSynth {
 
     if (this.soundFontEngine) {
       const instLower = (instrument || 'piano').toLowerCase();
-      let sfInst = 'acoustic_grand_piano';
-      if (instLower === 'violin') sfInst = 'violin';
-      else if (instLower === 'guitar') sfInst = 'acoustic_guitar_nylon';
-      else if (instLower === 'vocals' || instLower === 'choir') sfInst = 'choir_aahs';
-      else if (instLower === 'electric_piano') sfInst = 'electric_piano';
+      if (instLower === 'drums' || instLower === 'drum') {
+        const drumVoice = this.soundFontEngine.triggerSampleDrum(pitch, velocity);
+        if (drumVoice) return drumVoice;
+      }
 
-      const voice = this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, sfInst, 'keys');
+      let sfInst = instLower;
+      if (instLower === 'piano') sfInst = 'piano';
+      else if (instLower === 'violin') sfInst = 'strings';
+      else if (instLower === 'guitar') sfInst = 'guitar';
+      else if (instLower === 'choir' || instLower === 'vocal') sfInst = 'vocals';
+      else {
+        sfInst = resolveInstrumentFamily(undefined, false, instLower);
+      }
+
+      const voice = this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, sfInst, sfInst);
       if (voice) return voice;
     }
 
@@ -1643,7 +1827,7 @@ export class AuditionSynth {
 
     const inst = (instrument || 'piano').toLowerCase();
 
-    if (inst === 'violin') {
+    if (inst === 'violin' || inst === 'strings') {
       // Sawtooth with slow attack and warm filter
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';

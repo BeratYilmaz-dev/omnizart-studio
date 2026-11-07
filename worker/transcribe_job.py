@@ -540,9 +540,9 @@ def run_pipeline(
                 try:
                     from merge_stems import render_all_stems
                     stems_to_render = {}
-                    for stem_k in ("keys", "vocals", "drums"):
+                    for stem_k in stem_put_urls.keys():
                         p = scratch_path / f"{stem_k}.mid"
-                        if p.exists():
+                        if p.exists() and p.stat().st_size > 0:
                             stems_to_render[stem_k] = p
 
                     rendered_stems = render_all_stems(

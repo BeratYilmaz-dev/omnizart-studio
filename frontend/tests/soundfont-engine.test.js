@@ -2,6 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import {
   SoundFontEngine,
+  resolveInstrumentFamily,
   noteNameToMidi,
   base64ToArrayBuffer,
   decodeAudio,
@@ -199,6 +200,28 @@ describe('StudioSynth & AuditionSynth SoundFont Integration', () => {
     const audition = new AuditionSynth(mockCtx);
     audition.triggerAttackRelease(60, 90, 0.4, 'piano');
     assert.ok(audition.soundFontEngine);
+  });
+
+  it('routes non-keys tracks (bass, brass, winds, strings) to their family timbres in StudioSynth triggerNote and startVoice', () => {
+    const synth = new StudioSynth();
+    synth.ctx = mockCtx;
+    synth.limiter = mockCtx.createGain();
+    synth.init();
+
+    let lastInst = '';
+    synth.soundFontEngine.triggerSampleNote = (pitch, vel, dur, inst, track) => {
+      lastInst = inst;
+      return { stop: () => {} };
+    };
+
+    synth.triggerNote(40, 90, 0.4, 'bass');
+    assert.strictEqual(lastInst, 'bass', 'triggerNote for bass track should pass bass timbre');
+
+    synth.triggerNote(60, 90, 0.4, 'brass');
+    assert.strictEqual(lastInst, 'brass', 'triggerNote for brass track should pass brass timbre');
+
+    synth.startVoice('test_note_1', { pitch: 45, velocity: 80, start: 0, end: 1, track: 'strings' });
+    assert.strictEqual(lastInst, 'strings', 'startVoice for strings track should pass strings timbre');
   });
 });
 
@@ -627,6 +650,270 @@ describe('Salamander Grand Piano & Acoustic Sound Engineering Overhaul', () => {
     // Rates should hover within +/- 10 cents (0.994 to 1.006)
     for (const r of pitchRates) {
       assert.ok(r >= 0.990 && r <= 1.010, `Playback rate ${r} out of expected +/- 10 cent range`);
+    }
+  });
+});
+
+describe('YourMT3 12-Family Timbre Routing & Dynamic Buses', () => {
+  it('maps General MIDI programs, drum flags, and track names across all 12 families in resolveInstrumentFamily', () => {
+    // 1. Drums
+    assert.strictEqual(resolveInstrumentFamily(0, true), 'drums');
+    assert.strictEqual(resolveInstrumentFamily(115), 'drums');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Drum Kit'), 'drums');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Acoustic Percussion'), 'drums');
+
+    // 2. Vocals
+    assert.strictEqual(resolveInstrumentFamily(53), 'vocals');
+    assert.strictEqual(resolveInstrumentFamily(85), 'vocals');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Lead Vocal'), 'vocals');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Choir Aahs'), 'vocals');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Singing Voice'), 'vocals');
+
+    // 3. Bass
+    assert.strictEqual(resolveInstrumentFamily(33), 'bass');
+    assert.strictEqual(resolveInstrumentFamily(39), 'bass');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Electric Bass Finger'), 'bass');
+
+    // 4. Guitar
+    assert.strictEqual(resolveInstrumentFamily(24), 'guitar');
+    assert.strictEqual(resolveInstrumentFamily(30), 'guitar');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Acoustic Guitar Nylon'), 'guitar');
+
+    // 5. Strings
+    assert.strictEqual(resolveInstrumentFamily(40), 'strings');
+    assert.strictEqual(resolveInstrumentFamily(48), 'strings');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Violin Solo'), 'strings');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Cello Section'), 'strings');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Viola'), 'strings');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Contrabass'), 'strings');
+
+    // 6. Brass
+    assert.strictEqual(resolveInstrumentFamily(56), 'brass');
+    assert.strictEqual(resolveInstrumentFamily(61), 'brass');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Trumpet Solo'), 'brass');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Trombone'), 'brass');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'French Horn'), 'brass');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Tuba'), 'brass');
+
+    // 7. Winds
+    assert.strictEqual(resolveInstrumentFamily(64), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(71), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(73), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Flute'), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Tenor Saxophone'), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Clarinet'), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Oboe'), 'winds');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Pan Pipe'), 'winds');
+
+    // 8. Synth Lead
+    assert.strictEqual(resolveInstrumentFamily(80), 'synth_lead');
+    assert.strictEqual(resolveInstrumentFamily(84), 'synth_lead');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Sawtooth Lead'), 'synth_lead');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'synth_lead'), 'synth_lead');
+
+    // 9. Synth Pad
+    assert.strictEqual(resolveInstrumentFamily(88), 'synth_pad');
+    assert.strictEqual(resolveInstrumentFamily(94), 'synth_pad');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Warm Pad'), 'synth_pad');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'synth_pad'), 'synth_pad');
+
+    // 10. Chromatic Percussion
+    assert.strictEqual(resolveInstrumentFamily(11), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(14), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Vibraphone'), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Marimba'), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Xylophone'), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Tubular Bell'), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Glockenspiel'), 'chromatic_percussion');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Celesta'), 'chromatic_percussion');
+    // Ensure chromatic_percussion track name is NOT misidentified as drums
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'chromatic_percussion'), 'chromatic_percussion');
+
+    // 11. Other
+    assert.strictEqual(resolveInstrumentFamily(55), 'other');
+    assert.strictEqual(resolveInstrumentFamily(105), 'other');
+    assert.strictEqual(resolveInstrumentFamily(122), 'other');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Sitar'), 'other');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Banjo'), 'other');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Ethnic Groove'), 'other');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'other'), 'other');
+
+    // 12. Piano & Fallback
+    assert.strictEqual(resolveInstrumentFamily(0), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(4), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(19), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Grand Piano'), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Electric Keys'), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Rock Organ'), 'piano');
+    assert.strictEqual(resolveInstrumentFamily(null, false, 'Unknown Track'), 'piano');
+  });
+
+  it('instantiates dynamic track mixer buses via getTrackGain with mute/solo integration', () => {
+    let connectedNodes = [];
+    const mockCtx = {
+      currentTime: 1.0,
+      sampleRate: 44100,
+      createGain() {
+        const node = {
+          gain: {
+            value: 1.0,
+            setValueAtTime: function(v) { this.value = v; },
+            linearRampToValueAtTime: function(v) { this.value = v; },
+            cancelScheduledValues: () => {}
+          },
+          connect: (dest) => { connectedNodes.push(dest); },
+          disconnect: () => {}
+        };
+        return node;
+      },
+      createBuffer(c, l, sr) {
+        return { length: l, sampleRate: sr, getChannelData: () => new Float32Array(l) };
+      }
+    };
+
+    const engine = new SoundFontEngine(mockCtx);
+
+    // Initial default track buses
+    const keysGain = engine.getTrackGain('keys');
+    assert.ok(keysGain, 'keys bus should exist');
+    assert.strictEqual(engine.getTrackGain('keys'), keysGain, 'subsequent calls return cached gain node');
+
+    // Dynamically create a new track bus (e.g. 'bass')
+    assert.strictEqual(engine.trackGains['bass'], undefined);
+    const bassGain = engine.getTrackGain('bass');
+    assert.ok(bassGain, 'bass bus should be created dynamically');
+    assert.strictEqual(engine.getTrackGain('bass'), bassGain, 'cached bass bus returned');
+    assert.strictEqual(engine.trackGains['bass'], bassGain);
+
+    // Dynamically create a muted track bus
+    engine.setTrackState({ muted: { brass: true }, soloed: {} });
+    const brassGain = engine.getTrackGain('brass');
+    assert.ok(brassGain, 'brass bus should be created');
+    assert.strictEqual(brassGain.gain.value, 0.0, 'muted bus should initialize with 0.0 gain');
+
+    // Update track state ramps all dynamically created buses
+    engine.setTrackState({ muted: {}, soloed: { bass: true } });
+    assert.strictEqual(bassGain.gain.value, 1.0, 'soloed bass track should be audible');
+    assert.strictEqual(keysGain.gain.value, 0.0, 'non-soloed keys track should be muted');
+  });
+
+  it('triggers embedded physical modeling voices across all 12 families without error', () => {
+    const mockCtx = {
+      currentTime: 1.0,
+      sampleRate: 44100,
+      createGain() {
+        return {
+          gain: {
+            value: 1.0,
+            setValueAtTime: () => {},
+            linearRampToValueAtTime: () => {},
+            setTargetAtTime: () => {},
+            cancelScheduledValues: () => {}
+          },
+          connect: () => {},
+          disconnect: () => {}
+        };
+      },
+      createBufferSource() {
+        return {
+          playbackRate: { setValueAtTime: () => {} },
+          connect: () => {},
+          start: () => {},
+          stop: () => {}
+        };
+      },
+      createBiquadFilter() {
+        return {
+          type: 'lowpass',
+          frequency: { setValueAtTime: () => {} },
+          connect: () => {}
+        };
+      },
+      createBuffer(c, l, sr) {
+        return { length: l, sampleRate: sr, getChannelData: () => new Float32Array(l) };
+      }
+    };
+
+    const engine = new SoundFontEngine(mockCtx);
+
+    const families = [
+      'piano',
+      'bass',
+      'guitar',
+      'strings',
+      'brass',
+      'winds',
+      'synth_lead',
+      'synth_pad',
+      'chromatic_percussion',
+      'vocals',
+      'other'
+    ];
+
+    for (const fam of families) {
+      const voice = engine.triggerSampleNote(60, 80, 0.4, fam, fam);
+      assert.ok(voice, `Should successfully trigger sample note for family: ${fam}`);
+      assert.strictEqual(typeof voice.stop, 'function');
+      assert.ok(engine.getTrackGain(fam), `Track gain bus should exist for ${fam}`);
+    }
+  });
+
+  it('AuditionSynth triggers all 12 family timbres through soundFontEngine', () => {
+    const mockCtx = {
+      currentTime: 1.0,
+      sampleRate: 44100,
+      createGain() {
+        return {
+          gain: {
+            value: 1.0,
+            setValueAtTime: () => {},
+            linearRampToValueAtTime: () => {},
+            setTargetAtTime: () => {},
+            cancelScheduledValues: () => {}
+          },
+          connect: () => {},
+          disconnect: () => {}
+        };
+      },
+      createBufferSource() {
+        return {
+          playbackRate: { setValueAtTime: () => {} },
+          connect: () => {},
+          start: () => {},
+          stop: () => {}
+        };
+      },
+      createBiquadFilter() {
+        return {
+          type: 'lowpass',
+          frequency: { setValueAtTime: () => {} },
+          connect: () => {}
+        };
+      },
+      createBuffer(c, l, sr) {
+        return { length: l, sampleRate: sr, getChannelData: () => new Float32Array(l) };
+      }
+    };
+
+    const audition = new AuditionSynth(mockCtx);
+
+    const families = [
+      'piano',
+      'bass',
+      'guitar',
+      'strings',
+      'brass',
+      'winds',
+      'synth_lead',
+      'synth_pad',
+      'chromatic_percussion',
+      'vocals',
+      'other'
+    ];
+
+    for (const fam of families) {
+      const voice = audition.triggerAttackRelease(60, 85, 0.35, fam);
+      assert.ok(voice, `AuditionSynth should trigger note for family: ${fam}`);
     }
   });
 });

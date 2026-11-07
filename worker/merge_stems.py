@@ -207,37 +207,125 @@ def merge_stems(
     return multitrack_path, zip_path, multi_track_stats
 
 
+YOURMT3_FAMILIES: Tuple[str, ...] = (
+    "piano",
+    "guitar",
+    "bass",
+    "drums",
+    "strings",
+    "winds",
+    "brass",
+    "synth_lead",
+    "synth_pad",
+    "chromatic_percussion",
+    "other",
+    "vocals",
+)
+
 VOCAL_PROGRAMS = {52, 53, 54, 85, 91, 100, 101}
 VOCAL_KEYWORDS = ("sing", "vocal", "voice", "choir")
 
 
-def _is_vocal_instrument(inst: pretty_midi.Instrument) -> bool:
-    """Return True only if the instrument represents singing vocals or choir."""
-    if inst.is_drum:
-        return False
-    if inst.program in VOCAL_PROGRAMS:
-        return True
+def classify_yourmt3_instrument(inst: pretty_midi.Instrument) -> str:
+    """Classify a pretty_midi Instrument into one of the 12 YourMT3 families.
+
+    Covers all 128 General MIDI programs (0-127) plus Channel 10 drums:
+    1. piano: GM 0-7, 16-23 (Pianos, Organs, Accordion)
+    2. guitar: GM 24-31 (Acoustic, Electric, Distorted Guitars)
+    3. bass: GM 32-39 (Acoustic, Electric, Slap, Synth Basses)
+    4. drums: is_drum=True, MIDI channel 10/9, or GM 112-119
+    5. strings: GM 40-51 (Violin, Viola, Cello, Contrabass, Timpani, etc.)
+    6. winds: GM 64-79 (Saxophones, Oboe, English Horn, Bassoon, Clarinet, Flute, Pipes)
+    7. brass: GM 56-63 (Trumpet, Trombone, Tuba, French Horn, Brass Section)
+    8. synth_lead: GM 80-87
+    9. synth_pad: GM 88-95
+    10. chromatic_percussion: GM 8-15 (Celesta, Glockenspiel, Vibraphone, Marimba, etc.)
+    11. other: GM 55, 96-111, 120-127
+    12. vocals: GM 52-54, 85, 91, 100, 101 or track name matching vocal keywords
+    """
+    if inst.is_drum or getattr(inst, "channel", None) in (9, 10) or (112 <= inst.program <= 119):
+        return "drums"
+
     inst_name = (inst.name or "").lower()
-    return any(kw in inst_name for kw in VOCAL_KEYWORDS)
+    if inst.program in VOCAL_PROGRAMS or any(kw in inst_name for kw in VOCAL_KEYWORDS):
+        return "vocals"
+
+    prog = inst.program
+
+    if (0 <= prog <= 7) or (16 <= prog <= 23):
+        return "piano"
+    if 8 <= prog <= 15:
+        return "chromatic_percussion"
+    if 24 <= prog <= 31:
+        return "guitar"
+    if 32 <= prog <= 39:
+        return "bass"
+    if 40 <= prog <= 51:
+        return "strings"
+    if 56 <= prog <= 63:
+        return "brass"
+    if 64 <= prog <= 79:
+        return "winds"
+    if 80 <= prog <= 87:
+        return "synth_lead"
+    if 88 <= prog <= 95:
+        return "synth_pad"
+    if prog == 55 or (96 <= prog <= 111) or (120 <= prog <= 127):
+        return "other"
+
+    return "other"
+
+
+def _copy_instrument(src_inst: pretty_midi.Instrument) -> pretty_midi.Instrument:
+    """Create a deep copy of an instrument preserving notes and controllers."""
+    inst = pretty_midi.Instrument(
+        program=src_inst.program,
+        is_drum=src_inst.is_drum,
+        name=src_inst.name,
+    )
+    for n in src_inst.notes:
+        inst.notes.append(
+            pretty_midi.Note(
+                velocity=n.velocity,
+                pitch=n.pitch,
+                start=n.start,
+                end=n.end,
+            )
+        )
+    for cc in src_inst.control_changes:
+        inst.control_changes.append(
+            pretty_midi.ControlChange(
+                number=cc.number,
+                value=cc.value,
+                time=cc.time,
+            )
+        )
+    for pb in src_inst.pitch_bends:
+        inst.pitch_bends.append(
+            pretty_midi.PitchBend(
+                pitch=pb.pitch,
+                time=pb.time,
+            )
+        )
+    inst.notes.sort(key=lambda n: (n.start, n.pitch))
+    return inst
 
 
 def split_and_normalize_stems(
     raw_midi_path: Path,
     output_dir: Path,
 ) -> Tuple[Path, Path, Dict[str, Any]]:
-    """Split a multi-instrument MIDI (e.g. from YourMT3) into canonical stems.
+    """Split a multi-instrument MIDI (e.g. from YourMT3) into 12-family stems.
 
-    Routes instruments into:
-    - drums: is_drum==True or percussion
-    - vocals: YourMT3 Singing Voice (programs 100, 101) and GM Vocal/Choir (52-54, 85, 91)
-    - keys: All other pitched instruments (Piano, Keys, Organ, Guitar, Bass, Strings, Brass, Reed, Pipe, Synths)
+    Partitions instruments into active 12-family stems, writes individual
+    {family}.mid files for all active families, builds a unified multitrack.mid
+    preserving original GM programs and track names, bundles active stems into
+    stems.zip, and maintains full backward compatibility for legacy callers
+    expecting 'keys', 'drums', and 'vocals'.
 
-    Writes:
-    - {output_dir}/keys.mid
-    - {output_dir}/vocals.mid
-    - {output_dir}/drums.mid
-    - {output_dir}/multitrack.mid
-    - {output_dir}/stems.zip
+    Args:
+        raw_midi_path: Path to raw multi-track MIDI file.
+        output_dir: Directory where individual stem files and stems.zip are written.
 
     Returns:
         Tuple of (multitrack_path, zip_path, multi_track_stats).
@@ -254,69 +342,110 @@ def split_and_normalize_stems(
 
     raw_pm = pretty_midi.PrettyMIDI(str(raw_path))
 
-    # Target stem PrettyMIDI objects
-    keys_pm = pretty_midi.PrettyMIDI()
-    vocals_pm = pretty_midi.PrettyMIDI()
-    drums_pm = pretty_midi.PrettyMIDI()
-
-    # Copy tempo, time signatures, key signatures across all stems
-    for target in [keys_pm, vocals_pm, drums_pm]:
-        if raw_pm.time_signature_changes:
-            target.time_signature_changes = list(raw_pm.time_signature_changes)
-        if raw_pm.key_signature_changes:
-            target.key_signature_changes = list(raw_pm.key_signature_changes)
-
-    keys_inst = pretty_midi.Instrument(program=0, is_drum=False, name="Keys & Accompaniment")
-    vocals_inst = pretty_midi.Instrument(program=54, is_drum=False, name="Lead Vocals")
-    drums_inst = pretty_midi.Instrument(program=0, is_drum=True, name="Drums")
-
+    # Count total notes and partition instruments into 12 families
+    family_instruments: Dict[str, list[pretty_midi.Instrument]] = {fam: [] for fam in YOURMT3_FAMILIES}
     total_notes_found = 0
 
     for src_inst in raw_pm.instruments:
-        is_vocal = _is_vocal_instrument(src_inst)
-        for n in src_inst.notes:
-            total_notes_found += 1
-            copied_note = pretty_midi.Note(
-                velocity=n.velocity,
-                pitch=n.pitch,
-                start=n.start,
-                end=n.end,
-            )
-            # Routing logic:
-            if src_inst.is_drum:
-                drums_inst.notes.append(copied_note)
-            elif is_vocal:
-                vocals_inst.notes.append(copied_note)
-            else:
-                # All non-vocal pitched instruments (Piano, Keys, Guitar, Bass, Strings, Brass, Winds, Synths)
-                keys_inst.notes.append(copied_note)
+        if src_inst.notes:
+            total_notes_found += len(src_inst.notes)
+            fam = classify_yourmt3_instrument(src_inst)
+            family_instruments[fam].append(_copy_instrument(src_inst))
 
     if total_notes_found == 0:
         raise ValueError("No notes detected across any stem")
 
-    keys_inst.notes.sort(key=lambda n: (n.start, n.pitch))
-    vocals_inst.notes.sort(key=lambda n: (n.start, n.pitch))
-    drums_inst.notes.sort(key=lambda n: (n.start, n.pitch))
+    # 1. Build combined multitrack.mid preserving original programs, names, and is_drum
+    multitrack_pm = pretty_midi.PrettyMIDI()
+    if raw_pm.time_signature_changes:
+        multitrack_pm.time_signature_changes = list(raw_pm.time_signature_changes)
+    if raw_pm.key_signature_changes:
+        multitrack_pm.key_signature_changes = list(raw_pm.key_signature_changes)
 
-    keys_pm.instruments.append(keys_inst)
-    vocals_pm.instruments.append(vocals_inst)
-    drums_pm.instruments.append(drums_inst)
+    for src_inst in raw_pm.instruments:
+        multitrack_pm.instruments.append(_copy_instrument(src_inst))
 
+    multitrack_path = out_dir / "multitrack.mid"
+    multitrack_pm.write(str(multitrack_path))
+
+    # 2. Generate individual {family}.mid files for each active family with notes
+    active_stems: Dict[str, Path] = {}
+    multi_track_stats: Dict[str, Any] = {}
+
+    for fam in YOURMT3_FAMILIES:
+        insts = family_instruments[fam]
+        fam_notes = sum(len(i.notes) for i in insts)
+        if fam_notes > 0:
+            fam_pm = pretty_midi.PrettyMIDI()
+            if raw_pm.time_signature_changes:
+                fam_pm.time_signature_changes = list(raw_pm.time_signature_changes)
+            if raw_pm.key_signature_changes:
+                fam_pm.key_signature_changes = list(raw_pm.key_signature_changes)
+
+            for inst in insts:
+                fam_pm.instruments.append(inst)
+
+            fam_path = out_dir / f"{fam}.mid"
+            fam_pm.write(str(fam_path))
+            active_stems[fam] = fam_path
+            try:
+                metrics = extract_midi_metrics(fam_path)
+            except Exception:
+                metrics = _empty_stem_stats()
+            multi_track_stats[fam] = metrics
+
+    # 3. Backward Compatibility: Ensure 'drums', 'vocals', and 'keys' exist
+    # Drums
+    if "drums" in active_stems:
+        drums_path = active_stems["drums"]
+    else:
+        drums_path = out_dir / "drums.mid"
+        empty_drums = pretty_midi.PrettyMIDI()
+        empty_drums.instruments.append(pretty_midi.Instrument(program=0, is_drum=True, name="Drums"))
+        empty_drums.write(str(drums_path))
+        multi_track_stats["drums"] = _empty_stem_stats()
+
+    # Vocals
+    if "vocals" in active_stems:
+        vocals_path = active_stems["vocals"]
+    else:
+        vocals_path = out_dir / "vocals.mid"
+        empty_vocals = pretty_midi.PrettyMIDI()
+        empty_vocals.instruments.append(pretty_midi.Instrument(program=54, is_drum=False, name="Lead Vocals"))
+        empty_vocals.write(str(vocals_path))
+        multi_track_stats["vocals"] = _empty_stem_stats()
+
+    # Keys (aliased to piano if present, otherwise dominant pitched track, otherwise empty)
     keys_path = out_dir / "keys.mid"
-    vocals_path = out_dir / "vocals.mid"
-    drums_path = out_dir / "drums.mid"
+    if "piano" in active_stems:
+        multi_track_stats["keys"] = dict(multi_track_stats["piano"])
+        shutil.copyfile(active_stems["piano"], keys_path)
+    else:
+        pitched_active = [f for f in active_stems if f not in ("drums", "vocals")]
+        if pitched_active:
+            dominant_fam = max(pitched_active, key=lambda f: multi_track_stats[f].get("totalNotes", 0))
+            multi_track_stats["keys"] = dict(multi_track_stats[dominant_fam])
+            shutil.copyfile(active_stems[dominant_fam], keys_path)
+        else:
+            empty_keys = pretty_midi.PrettyMIDI()
+            empty_keys.instruments.append(
+                pretty_midi.Instrument(program=0, is_drum=False, name="Keys & Accompaniment")
+            )
+            empty_keys.write(str(keys_path))
+            multi_track_stats["keys"] = _empty_stem_stats()
 
-    keys_pm.write(str(keys_path))
-    vocals_pm.write(str(vocals_path))
-    drums_pm.write(str(drums_path))
+    # 4. Package active stems and backward-compat stems into stems.zip
+    zip_path = out_dir / "stems.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(multitrack_path, arcname="multitrack.mid")
+        for fam, p in active_stems.items():
+            zf.write(p, arcname=f"{fam}.mid")
+        for legacy_name in ("keys", "drums", "vocals"):
+            legacy_p = out_dir / f"{legacy_name}.mid"
+            if legacy_p.exists() and f"{legacy_name}.mid" not in zf.namelist():
+                zf.write(legacy_p, arcname=f"{legacy_name}.mid")
 
-    # Delegate to merge_stems to build canonical multitrack.mid and stems.zip
-    stem_files = {
-        "keys": keys_path,
-        "vocals": vocals_path,
-        "drums": drums_path,
-    }
-    return merge_stems(stem_files, out_dir)
+    return multitrack_path, zip_path, multi_track_stats
 
 
 def render_midi_to_audio(
@@ -438,34 +567,79 @@ def render_midi_to_audio(
 
 
 def render_all_stems(
-    stem_files: Dict[str, Path],
-    output_dir: Path,
+    stem_files: Optional[Dict[str, Path]] = None,
+    output_dir: Path = Path("."),
     preferred_instrument: str = "piano",
     soundfont: Optional[Path] = None,
+    *,
+    stems: Optional[Dict[str, Path]] = None,
 ) -> Dict[str, Path]:
     """Render all available MIDI stems to MP3 audio files.
 
+    Supports rendering any stem key passed in stems or stem_files (e.g. 12-family stems).
+
     Args:
-        stem_files: Dict of stem name ('keys', 'drums', 'vocals') to MIDI Path.
+        stem_files: Dict of stem name to MIDI Path (positional or keyword).
         output_dir: Destination directory for MP3 files.
         preferred_instrument: Chosen instrument timbre for keys stem ('piano', 'guitar', 'violin', 'electric_piano', 'sax').
         soundfont: Path to SoundFont sf2 file.
+        stems: Keyword alias for stem_files.
 
     Returns:
         Dict mapping stem names to generated MP3 Paths.
     """
+    targets = stem_files if stem_files is not None else (stems or {})
     out_dir = Path(output_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     prog = INSTRUMENT_PROGRAM_MAP.get((preferred_instrument or "piano").lower(), 0)
     rendered: Dict[str, Path] = {}
 
-    for stem_name, midi_file in stem_files.items():
+    for stem_name, midi_file in targets.items():
         if not midi_file or not Path(midi_file).exists():
             continue
         stem_path = Path(midi_file)
         out_mp3 = out_dir / f"{stem_name}.mp3"
-        stem_prog = prog if stem_name == "keys" else None
+        stem_prog = None
+        if stem_name in ("keys", "piano") and preferred_instrument.lower() != "piano":
+            stem_prog = prog
+        elif stem_name == "keys":
+            stem_prog = prog
+        elif stem_name == "strings":
+            try:
+                pm_check = pretty_midi.PrettyMIDI(str(stem_path))
+                if not any(40 <= inst.program <= 51 for inst in pm_check.instruments if not inst.is_drum):
+                    stem_prog = 48
+            except Exception:
+                stem_prog = 48
+        elif stem_name == "bass":
+            try:
+                pm_check = pretty_midi.PrettyMIDI(str(stem_path))
+                if not any(32 <= inst.program <= 39 for inst in pm_check.instruments if not inst.is_drum):
+                    stem_prog = 33
+            except Exception:
+                stem_prog = 33
+        elif stem_name == "brass":
+            try:
+                pm_check = pretty_midi.PrettyMIDI(str(stem_path))
+                if not any(56 <= inst.program <= 63 for inst in pm_check.instruments if not inst.is_drum):
+                    stem_prog = 61
+            except Exception:
+                stem_prog = 61
+        elif stem_name == "winds":
+            try:
+                pm_check = pretty_midi.PrettyMIDI(str(stem_path))
+                if not any(64 <= inst.program <= 79 for inst in pm_check.instruments if not inst.is_drum):
+                    stem_prog = 73
+            except Exception:
+                stem_prog = 73
+        elif stem_name == "guitar":
+            try:
+                pm_check = pretty_midi.PrettyMIDI(str(stem_path))
+                if not any(24 <= inst.program <= 31 for inst in pm_check.instruments if not inst.is_drum):
+                    stem_prog = 25
+            except Exception:
+                stem_prog = 25
 
         result = render_midi_to_audio(
             stem_path,

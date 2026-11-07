@@ -9,6 +9,9 @@ export interface DispatchWorkflowParams {
   model: TranscriptionModel;
   zipPutUrl?: string;
   stemPutUrls?: Record<string, string>;
+  pdfPutUrl?: string;
+  musicxmlPutUrl?: string;
+  format?: string;
   preferredInstrument?: string;
 }
 

@@ -14,6 +14,127 @@
 
 import { isTrackAudible } from './api-client.js';
 
+export const YOURMT3_FAMILIES = [
+  'drums',
+  'vocals',
+  'bass',
+  'guitar',
+  'strings',
+  'brass',
+  'winds',
+  'synth_lead',
+  'synth_pad',
+  'chromatic_percussion',
+  'other',
+  'piano'
+];
+
+/**
+ * Maps General MIDI programs (0-127), is_drum flag, or track names into
+ * the 12 canonical YourMT3 instrument families.
+ *
+ * @param {number|null} program 0..127
+ * @param {boolean} isDrum
+ * @param {string} trackName
+ * @returns {string} One of YOURMT3_FAMILIES
+ */
+export function resolveInstrumentFamily(program = null, isDrum = false, trackName = '') {
+  let prog = null;
+  if (typeof program === 'number' && !isNaN(program)) {
+    prog = Math.round(program);
+  } else if (typeof program === 'string' && program.trim() !== '' && !isNaN(Number(program))) {
+    prog = Math.round(Number(program));
+  }
+
+  const name = (typeof trackName === 'string' ? trackName : '').toLowerCase();
+
+  // 1. drums: if isDrum === true or program in 112..119 or trackName includes 'drum' or 'percussion' (unless chromatic)
+  const isDrumsProgram = prog !== null && prog >= 112 && prog <= 119;
+  const isDrumsName = name.includes('drum') || (name.includes('percussion') && !name.includes('chromatic'));
+  if (isDrum === true || isDrumsProgram || isDrumsName) {
+    return 'drums';
+  }
+
+  // 2. vocals: if program in [52, 53, 54, 85, 91, 100, 101] or trackName includes 'vocal', 'voice', 'sing', 'choir'
+  const isVocalsProgram = prog !== null && [52, 53, 54, 85, 91, 100, 101].includes(prog);
+  const isVocalsName = name.includes('vocal') || name.includes('voice') || name.includes('sing') || name.includes('choir');
+  if (isVocalsProgram || isVocalsName) {
+    return 'vocals';
+  }
+
+  // 3. bass: if program in 32..39 or trackName includes 'bass' (unless 'contra' which is contrabass / strings)
+  const isBassProgram = prog !== null && prog >= 32 && prog <= 39;
+  const isBassName = name.includes('bass') && !name.includes('contra');
+  if (isBassProgram || isBassName) {
+    return 'bass';
+  }
+
+  // 4. guitar: if program in 24..31 or trackName includes 'guitar'
+  const isGuitarProgram = prog !== null && prog >= 24 && prog <= 31;
+  const isGuitarName = name.includes('guitar');
+  if (isGuitarProgram || isGuitarName) {
+    return 'guitar';
+  }
+
+  // 5. strings: if program in 40..51 or trackName includes 'string', 'violin', 'viola', 'cello', 'contra'
+  const isStringsProgram = prog !== null && prog >= 40 && prog <= 51;
+  const isStringsName = name.includes('string') || name.includes('violin') || name.includes('viola') || name.includes('cello') || name.includes('contra');
+  if (isStringsProgram || isStringsName) {
+    return 'strings';
+  }
+
+  // 6. brass: if program in 56..63 or trackName includes 'brass', 'trumpet', 'trombone', 'tuba', 'horn'
+  const isBrassProgram = prog !== null && prog >= 56 && prog <= 63;
+  const isBrassName = name.includes('brass') || name.includes('trumpet') || name.includes('trombone') || name.includes('tuba') || name.includes('horn');
+  if (isBrassProgram || isBrassName) {
+    return 'brass';
+  }
+
+  // 7. winds: if program in 64..79 or trackName includes 'wind', 'sax', 'flute', 'clarinet', 'oboe', 'pipe'
+  const isWindsProgram = prog !== null && prog >= 64 && prog <= 79;
+  const isWindsName = name.includes('wind') || name.includes('sax') || name.includes('flute') || name.includes('clarinet') || name.includes('oboe') || name.includes('pipe');
+  if (isWindsProgram || isWindsName) {
+    return 'winds';
+  }
+
+  // 8. synth_lead: if program in 80..87 or trackName includes 'lead'
+  const isLeadProgram = prog !== null && prog >= 80 && prog <= 87;
+  const isLeadName = name.includes('lead');
+  if (isLeadProgram || isLeadName) {
+    return 'synth_lead';
+  }
+
+  // 9. synth_pad: if program in 88..95 or trackName includes 'pad'
+  const isPadProgram = prog !== null && prog >= 88 && prog <= 95;
+  const isPadName = name.includes('pad');
+  if (isPadProgram || isPadName) {
+    return 'synth_pad';
+  }
+
+  // 10. chromatic_percussion: if program in 8..15 or trackName includes 'vibraphone', 'marimba', 'xylophone', 'bell', 'glockenspiel', 'celesta'
+  const isChromProgram = prog !== null && prog >= 8 && prog <= 15;
+  const isChromName = name.includes('vibraphone') || name.includes('marimba') || name.includes('xylophone') || name.includes('bell') || name.includes('glockenspiel') || name.includes('celesta') || name.includes('chromatic');
+  if (isChromProgram || isChromName) {
+    return 'chromatic_percussion';
+  }
+
+  // 11. other: if program in 55, 96..111, 120..127 or trackName includes 'sitar', 'banjo', 'ethnic', 'other'
+  const isOtherProgram = prog !== null && (prog === 55 || (prog >= 96 && prog <= 111) || (prog >= 120 && prog <= 127));
+  const isOtherName = name.includes('sitar') || name.includes('banjo') || name.includes('ethnic') || name === 'other';
+  if (isOtherProgram || isOtherName) {
+    return 'other';
+  }
+
+  // 12. piano: if program in 0..7, 16..23 or trackName includes 'piano', 'key', 'organ' (default fallback)
+  const isPianoProgram = prog !== null && ((prog >= 0 && prog <= 7) || (prog >= 16 && prog <= 23));
+  const isPianoName = name.includes('piano') || name.includes('key') || name.includes('organ');
+  if (isPianoProgram || isPianoName) {
+    return 'piano';
+  }
+
+  return 'piano';
+}
+
 export const MIDI_DRUM_MAP = {
   35: 'kick',
   36: 'kick',
@@ -391,48 +512,122 @@ function createEmbeddedMelodicBuffers(ctx, instrument = 'acoustic_grand_piano') 
   const buffers = new Map();
   const rootPitches = [21, 36, 48, 60, 72, 84, 96, 108];
 
+  const instKey = (instrument || 'acoustic_grand_piano').toLowerCase();
+
   for (const pitch of rootPitches) {
     const f0 = 440 * Math.pow(2, (pitch - 69) / 12);
-    const dur = pitch < 48 ? 1.8 : (pitch < 72 ? 1.4 : 0.9);
-    const length = Math.floor(sampleRate * dur);
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
+  const isSustained = instKey === 'strings' || instKey === 'violin' || instKey === 'winds' || instKey === 'brass' || instKey === 'synth_pad';
+  const dur = isSustained ? 3.0 : (pitch < 48 ? 0.8 : (pitch < 72 ? 0.6 : 0.4));
+  const length = Math.floor(sampleRate * dur);
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
 
-    for (let i = 0; i < length; i++) {
-      const t = i / sampleRate;
-      let sample = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / sampleRate;
+    let sample = 0;
 
-      if (instrument === 'acoustic_grand_piano') {
-        const env = Math.exp((-2.2 - (pitch / 36)) * t);
+    if (instKey === 'acoustic_grand_piano' || instKey === 'piano') {
+      const env = Math.exp((-2.2 - (pitch / 36)) * t);
+      sample = (
+        Math.sin(2 * Math.PI * f0 * t) * 0.65 +
+        Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.22 +
+        Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.08 +
+        Math.sin(2 * Math.PI * (f0 * 4) * t) * 0.05
+      ) * env;
+    } else if (instKey === 'bass') {
+      // Rich 41Hz-120Hz fundamental with pluck transient and smooth low decay
+      const env = Math.exp((-1.6 - (pitch / 48)) * t);
+      const pluck = Math.exp(-60 * t) * 0.30 * Math.sin(2 * Math.PI * (f0 * 3.5) * t);
+      sample = (
+        Math.sin(2 * Math.PI * f0 * t) * 0.70 +
+        Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.22 +
+        Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.08 +
+        pluck
+      ) * env;
+    } else if (instKey === 'guitar' || instKey === 'acoustic_guitar_nylon') {
+      // Plucked string decay
+      const env = Math.exp((-3.5 - (pitch / 40)) * t);
+      const pluck = Math.exp(-80 * t) * 0.25 * Math.sin(2 * Math.PI * (f0 * 4) * t);
+      sample = (
+        Math.sin(2 * Math.PI * f0 * t) * 0.65 +
+        Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.22 +
+        Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.10 +
+        Math.sin(2 * Math.PI * (f0 * 5) * t) * 0.03 +
+        pluck
+      ) * env;
+    } else if (instKey === 'strings' || instKey === 'violin') {
+      // Warm bowed sustained harmonic envelope with gentle 5.5Hz vibrato
+      const vibrato = 1.0 + 0.012 * Math.sin(2 * Math.PI * 5.5 * t);
+      const freq = f0 * vibrato;
+      const env = t < 0.06 ? (t / 0.06) : Math.exp(-0.35 * (t - 0.06));
+      sample = (
+        Math.sin(2 * Math.PI * freq * t) * 0.48 +
+        Math.sin(2 * Math.PI * (freq * 2) * t) * 0.28 +
+        Math.sin(2 * Math.PI * (freq * 3) * t) * 0.16 +
+        Math.sin(2 * Math.PI * (freq * 4) * t) * 0.08 +
+        Math.sin(2 * Math.PI * (freq * 5) * t) * 0.04 +
+        Math.sin(2 * Math.PI * (freq * 6) * t) * 0.02
+      ) * env;
+      } else if (instKey === 'brass') {
+        // Warm horn/brass section overtone resonance
+        const env = Math.exp(-1.8 * t);
         sample = (
-          Math.sin(2 * Math.PI * f0 * t) * 0.65 +
-          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.22 +
-          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.08 +
-          Math.sin(2 * Math.PI * (f0 * 4) * t) * 0.05
+          Math.sin(2 * Math.PI * f0 * t) * 0.38 +
+          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.28 +
+          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.18 +
+          Math.sin(2 * Math.PI * (f0 * 4) * t) * 0.10 +
+          Math.sin(2 * Math.PI * (f0 * 5) * t) * 0.06
         ) * env;
-      } else if (instrument === 'violin') {
-        const env = Math.exp(-2.0 * t);
+      } else if (instKey === 'winds') {
+        // Breathy flute/reed acoustic overtone
+        const env = Math.exp(-1.6 * t);
+        const breath = (Math.sin(2 * Math.PI * 1850 * t) * 0.03 + Math.sin(2 * Math.PI * 3200 * t) * 0.02) * Math.exp(-8 * t);
         sample = (
-          Math.sin(2 * Math.PI * f0 * t) * 0.50 +
+          Math.sin(2 * Math.PI * f0 * t) * 0.75 +
+          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.15 +
+          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.07 +
+          Math.sin(2 * Math.PI * (f0 * 4) * t) * 0.03 +
+          breath
+        ) * env;
+      } else if (instKey === 'chromatic_percussion') {
+        // Bright mallet bell ping
+        const env = Math.exp((-3.0 - (pitch / 32)) * t);
+        sample = (
+          Math.sin(2 * Math.PI * f0 * t) * 0.55 +
+          Math.sin(2 * Math.PI * (f0 * 2.76) * t) * 0.25 * Math.exp(-5 * t) +
+          Math.sin(2 * Math.PI * (f0 * 5.4) * t) * 0.15 * Math.exp(-10 * t) +
+          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.05
+        ) * env;
+      } else if (instKey === 'synth_lead') {
+        // Punchy dual-sawtooth lead
+        const env = Math.exp(-1.8 * t);
+        const detune = 1.004;
+        let saw1 = 0;
+        let saw2 = 0;
+        for (let h = 1; h <= 6; h++) {
+          saw1 += (Math.sin(2 * Math.PI * f0 * h * t) / h);
+          saw2 += (Math.sin(2 * Math.PI * f0 * detune * h * t) / h);
+        }
+        sample = (saw1 * 0.4 + saw2 * 0.4) * 0.5 * env;
+      } else if (instKey === 'synth_pad') {
+        // Smooth detuned ambient pad
+        const env = Math.exp(-1.1 * t);
+        sample = (
+          Math.sin(2 * Math.PI * f0 * t) * 0.35 +
+          Math.sin(2 * Math.PI * (f0 * 1.005) * t) * 0.30 +
+          Math.sin(2 * Math.PI * (f0 * 0.995) * t) * 0.25 +
+          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.10
+        ) * env;
+      } else if (instKey === 'vocals' || instKey === 'choir_aahs') {
+        // Vocal formant decay
+        const env = Math.exp(-2.2 * t);
+        sample = (
+          Math.sin(2 * Math.PI * f0 * t) * 0.55 +
           Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.25 +
           Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.15 +
-          Math.sin(2 * Math.PI * (f0 * 4) * t) * 0.10
+          Math.sin(2 * Math.PI * 800 * t) * 0.05 * Math.exp(-4 * t)
         ) * env;
-      } else if (instrument === 'acoustic_guitar_nylon') {
-        const env = Math.exp((-4.0 - (pitch / 40)) * t);
-        sample = (
-          Math.sin(2 * Math.PI * f0 * t) * 0.70 +
-          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.20 +
-          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.10
-        ) * env;
-      } else if (instrument === 'choir_aahs') {
-        const env = Math.exp(-2.5 * t);
-        sample = (
-          Math.sin(2 * Math.PI * f0 * t) * 0.60 +
-          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.25 +
-          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.15
-        ) * env;
-      } else if (instrument === 'electric_piano') {
+      } else if (instKey === 'electric_piano') {
         const env = Math.exp((-3.5 - (pitch / 45)) * t);
         sample = (
           Math.sin(2 * Math.PI * f0 * t) * 0.70 +
@@ -440,11 +635,16 @@ function createEmbeddedMelodicBuffers(ctx, instrument = 'acoustic_grand_piano') 
           Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.15
         ) * env;
       } else {
-        const env = Math.exp(-3.0 * t);
-        sample = Math.sin(2 * Math.PI * f0 * t) * env;
+        // 'other' - default warm pluck/bell
+        const env = Math.exp((-2.8 - (pitch / 40)) * t);
+        sample = (
+          Math.sin(2 * Math.PI * f0 * t) * 0.60 +
+          Math.sin(2 * Math.PI * (f0 * 2) * t) * 0.25 +
+          Math.sin(2 * Math.PI * (f0 * 3) * t) * 0.15
+        ) * env;
       }
 
-      data[i] = sample;
+      data[i] = Math.max(-1.0, Math.min(1.0, sample));
     }
     buffers.set(pitch, buffer);
   }
@@ -567,31 +767,57 @@ export class SoundFontEngine {
 
     const tracks = ['keys', 'drums', 'vocals'];
     for (const track of tracks) {
-      const g = this.ctx.createGain();
-      if (g.gain && g.gain.setValueAtTime) {
-        g.gain.setValueAtTime(1.0, now);
-      } else if (g.gain) {
-        g.gain.value = 1.0;
-      }
-
-      if (this.dryGain && this.convolver) {
-        g.connect(this.dryGain);
-        g.connect(this.convolver);
-      } else {
-        g.connect(this.masterGain);
-      }
-      this.trackGains[track] = g;
+      this.getTrackGain(track);
     }
+  }
+
+  /**
+   * Return existing GainNode for the track or instantiate one dynamically.
+   * Connects to dryGain/convolver or masterGain, sets initial gain based on trackState.
+   *
+   * @param {string} track Track name or family key (e.g. 'keys', 'drums', 'bass', 'brass')
+   * @returns {GainNode|null}
+   */
+  getTrackGain(track) {
+    const trackKey = track || 'keys';
+    if (this.trackGains[trackKey]) {
+      return this.trackGains[trackKey];
+    }
+    if (!this.ctx || typeof this.ctx.createGain !== 'function') return null;
+
+    const now = this.ctx.currentTime || 0;
+    const g = this.ctx.createGain();
+    const audible = this.isTrackAudible(trackKey);
+    const targetGain = audible ? 1.0 : 0.0;
+
+    if (g.gain && g.gain.setValueAtTime) {
+      g.gain.setValueAtTime(targetGain, now);
+    } else if (g.gain) {
+      g.gain.value = targetGain;
+    }
+
+    if (this.dryGain && this.convolver) {
+      g.connect(this.dryGain);
+      g.connect(this.convolver);
+    } else if (this.masterGain) {
+      g.connect(this.masterGain);
+    } else if (this.destination) {
+      g.connect(this.destination);
+    } else if (this.ctx.destination) {
+      g.connect(this.ctx.destination);
+    }
+
+    this.trackGains[trackKey] = g;
+    return g;
   }
 
   initEmbeddedBuffers() {
     if (!this.ctx) return;
     this.drumBuffers = createEmbeddedDrumBuffers(this.ctx);
 
-    const instruments = ['acoustic_grand_piano', 'electric_piano', 'violin', 'acoustic_guitar_nylon', 'choir_aahs'];
-    for (const inst of instruments) {
-      this.sampleBanks.set(inst, createEmbeddedMelodicBuffers(this.ctx, inst));
-    }
+    const pianoBank = createEmbeddedMelodicBuffers(this.ctx, 'acoustic_grand_piano');
+    this.sampleBanks.set('acoustic_grand_piano', pianoBank);
+    this.sampleBanks.set('piano', pianoBank);
   }
 
   setSustainPedal(isDown) {
@@ -621,9 +847,36 @@ export class SoundFontEngine {
 
   /**
    * Find nearest root sample pitch in the bank for a requested MIDI note number.
+   * Resolves instrument family if unknown and falls back to embedded physical modeling bank.
    */
   findNearestSample(instrument, pitch) {
-    const bank = this.sampleBanks.get(instrument) || this.sampleBanks.get('acoustic_grand_piano');
+    const instKey = (instrument || 'piano').toLowerCase();
+    let bank = this.sampleBanks.get(instKey);
+    if (!bank || bank.size === 0) {
+      if (instKey === 'electric_piano' && this.ctx) {
+        bank = createEmbeddedMelodicBuffers(this.ctx, 'electric_piano');
+        this.sampleBanks.set('electric_piano', bank);
+      }
+    }
+    if (!bank || bank.size === 0) {
+      const family = resolveInstrumentFamily(undefined, false, instKey);
+      bank = this.sampleBanks.get(family);
+      if (!bank || bank.size === 0) {
+        if (family === 'strings') bank = this.sampleBanks.get('violin');
+        else if (family === 'guitar') bank = this.sampleBanks.get('acoustic_guitar_nylon');
+        else if (family === 'vocals') bank = this.sampleBanks.get('choir_aahs');
+        else if (family === 'piano') bank = this.sampleBanks.get('acoustic_grand_piano');
+      }
+      if ((!bank || bank.size === 0) && this.ctx) {
+        const targetFamily = family || 'piano';
+        bank = createEmbeddedMelodicBuffers(this.ctx, targetFamily);
+        this.sampleBanks.set(targetFamily, bank);
+        this.sampleBanks.set(instKey, bank);
+      }
+      if (!bank || bank.size === 0) {
+        bank = this.sampleBanks.get('acoustic_grand_piano') || this.sampleBanks.get('piano');
+      }
+    }
     if (!bank || bank.size === 0) return null;
 
     let closestPitch = null;
@@ -928,7 +1181,7 @@ export class SoundFontEngine {
     }
 
     source.connect(voiceGain);
-    const bus = this.trackGains.drums || this.masterGain || this.ctx.destination;
+    const bus = this.getTrackGain('drums') || this.masterGain || this.ctx.destination;
     voiceGain.connect(bus);
 
     source.start(time);
@@ -1006,6 +1259,14 @@ export class SoundFontEngine {
     const source = this.ctx.createBufferSource();
     source.buffer = sampleMatch.buffer;
 
+    const family = resolveInstrumentFamily(undefined, false, instrument || track);
+    const isSustained = family === 'strings' || family === 'winds' || family === 'brass' || family === 'synth_pad';
+    if (isSustained && sampleMatch.buffer && sampleMatch.buffer.duration > 0.4) {
+      source.loop = true;
+      source.loopStart = 0.12;
+      source.loopEnd = Math.max(0.3, sampleMatch.buffer.duration - 0.08);
+    }
+
     try {
       if (source.playbackRate && source.playbackRate.setValueAtTime) {
         source.playbackRate.setValueAtTime(rate, time);
@@ -1072,7 +1333,7 @@ export class SoundFontEngine {
       source.connect(voiceGain);
     }
 
-    const bus = this.trackGains[track] || this.masterGain || this.ctx.destination;
+    const bus = this.getTrackGain(track) || this.masterGain || this.ctx.destination;
     voiceGain.connect(bus);
 
     source.start(time);

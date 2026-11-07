@@ -36,6 +36,11 @@ export class ModalDispatcher implements IGitHubDispatcher {
       model: params.model,
       stem_put_urls: params.stemPutUrls,
       stemPutUrls: params.stemPutUrls,
+      pdf_put_url: params.pdfPutUrl || '',
+      pdfPutUrl: params.pdfPutUrl || '',
+      musicxml_put_url: params.musicxmlPutUrl || '',
+      musicxmlPutUrl: params.musicxmlPutUrl || '',
+      format: params.format || 'all',
       preferred_instrument: params.preferredInstrument || 'piano',
       preferredInstrument: params.preferredInstrument || 'piano',
     };

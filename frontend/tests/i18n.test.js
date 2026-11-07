@@ -132,6 +132,8 @@ describe('Internationalization (i18n) Engine', () => {
   it('translates multi-track DAW audition and mixer keys in EN and TR', () => {
     const requiredDawKeys = [
       'btnDownloadZip',
+      'btnDownloadPdf',
+      'btnDownloadMusicxml',
       'trackKeys',
       'trackDrums',
       'trackVocals',

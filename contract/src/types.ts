@@ -37,9 +37,10 @@ export const ALLOWED_INSTRUMENTS = [
 export type PreferredInstrument = typeof ALLOWED_INSTRUMENTS[number];
 
 export interface StemAudioUrls {
-  keys?: string;
-  vocals?: string;
   drums?: string;
+  vocals?: string;
+  keys?: string;
+  [stem: string]: string | undefined;
 }
 
 export const ALLOWED_CALLBACK_STATUSES = ['running', 'done', 'failed'] as const;
@@ -56,6 +57,7 @@ export interface MultiTrackStats {
   drums?: MidiStats;
   vocals?: MidiStats;
   keys?: MidiStats;
+  [track: string]: MidiStats | undefined;
 }
 
 export interface JobRecord {
@@ -69,6 +71,8 @@ export interface JobRecord {
   hasAudioStems?: boolean;
   preferredInstrument?: string;
   downloadZipUrl?: string | null;
+  downloadPdfUrl?: string | null;
+  downloadMusicxmlUrl?: string | null;
   multiTrackStats?: MultiTrackStats | null;
   stageMessage?: string;
   progressPercent?: number;
@@ -104,6 +108,8 @@ export interface JobStatusResponse {
   preferredInstrument?: string;
   downloadMidiUrl?: string;
   downloadZipUrl?: string | null;
+  downloadPdfUrl?: string | null;
+  downloadMusicxmlUrl?: string | null;
   stemAudioUrls?: StemAudioUrls;
   midiStats?: MidiStats;
   multiTrackStats?: MultiTrackStats | null;
@@ -117,6 +123,8 @@ export interface CallbackPayload {
   error?: string;
   midiStats?: MidiStats;
   downloadZipUrl?: string;
+  downloadPdfUrl?: string;
+  downloadMusicxmlUrl?: string;
   hasAudioStems?: boolean;
   multiTrackStats?: MultiTrackStats;
   trackMode?: 'single' | 'multitrack';

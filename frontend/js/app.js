@@ -15,11 +15,13 @@ import {
   getApiBaseUrl,
 } from './api-client.js';
 
-import { PianoRoll, getNoteName } from './pianoroll.js';
+import { PianoRoll, getNoteName, TRACK_COLORS, TOOLTIP_GLYPHS } from './pianoroll.js';
 import { StudioSynth, AudioStemPlayer, AuditionSynth } from './synth.js';
 import { MetronomeEngine } from './modules/metronome.js';
 import { initI18n, initTheme, t } from './i18n.js';
 import { AnalysisUI } from './modules/analysis-ui.js';
+import { SheetViewer } from './sheet-viewer.js';
+import { analyzeChords, extractTempoMap } from './chord-analyzer.js';
 import {
   shouldPlayStudioStems,
   invalidateStemsOnEdit,
@@ -72,9 +74,14 @@ function initApp() {
   const resultTrackMeta = document.getElementById('resultTrackMeta');
   const downloadMidiBtn = document.getElementById('downloadMidiBtn');
   const downloadZipBtn = document.getElementById('downloadZipBtn');
+  const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+  const downloadMusicxmlBtn = document.getElementById('downloadMusicxmlBtn');
   const btnReset = document.getElementById('btnReset');
 
-  const trackMixerStrip = document.getElementById('trackMixerStrip');
+  const trackMixerStrip = document.getElementById('mixerTrackContainer') ||
+                          document.getElementById('mixerTracksList') ||
+                          document.getElementById('trackMixerStrip');
+  const initialMixerHtml = trackMixerStrip ? trackMixerStrip.innerHTML : '';
   const badgeKeysCount = document.getElementById('badgeKeysCount');
   const badgeDrumsCount = document.getElementById('badgeDrumsCount');
   const badgeVocalsCount = document.getElementById('badgeVocalsCount');
@@ -120,6 +127,24 @@ function initApp() {
   const statDuration = document.getElementById('statDuration');
   const statSource = document.getElementById('statSource');
 
+  // View Switcher & Sheet Music Viewer Elements
+  const tabPianoRoll = document.getElementById('tabPianoRoll');
+  const tabSheetMusic = document.getElementById('tabSheetMusic');
+  const pianoRollViewport = document.getElementById('pianoRollViewport');
+  const sheetMusicViewport = document.getElementById('sheetMusicViewport');
+  const osmdScoreContainer = document.getElementById('osmdScoreContainer');
+  const btnScoreZoomIn = document.getElementById('btnScoreZoomIn');
+  const btnScoreZoomOut = document.getElementById('btnScoreZoomOut');
+  const scoreZoomLabel = document.getElementById('scoreZoomLabel');
+
+  // Chord Progression Strip Elements
+  const chordProgressionStrip = document.getElementById('chordProgressionStrip');
+  const chordProgressionTrack = document.getElementById('chordProgressionTrack');
+
+  // A/B Crossfader Elements
+  const crossfaderContainer = document.getElementById('crossfaderContainer');
+  const crossfaderSlider = document.getElementById('crossfaderSlider');
+
   // Engines
   const nativeAudio = new Audio();
   nativeAudio.preload = 'auto';
@@ -133,11 +158,9 @@ function initApp() {
       auditionSynth.triggerAttackRelease(pitch, vel, 0.4, currentPreferredInstrument);
     },
     onNoteAudition: (pitch, vel, track) => {
-      if (track === 'keys') {
-        auditionSynth.triggerAttackRelease(pitch, vel, 0.45, currentPreferredInstrument);
-      } else {
-        synth.triggerNote(pitch, vel, 0.45);
-      }
+      const family = track || 'piano';
+      const inst = (family === 'keys' || family === 'piano') ? currentPreferredInstrument : family;
+      auditionSynth.triggerAttackRelease(pitch, vel, 0.45, inst);
     },
   });
   const analysisUI = new AnalysisUI({ apiEndpoint: `${getApiBaseUrl()}/api/analyze` });
@@ -188,6 +211,56 @@ function initApp() {
   let playbackMode = 'synth'; // 'synth' | 'audio' | 'mix'
   let syncAnimationFrame = null;
   let timerStartSeconds = 0;
+
+  let activeView = 'pianoroll';
+  let activeMusicxmlUrl = null;
+  let currentScoreZoom = 1.0;
+  const sheetViewer = osmdScoreContainer ? new SheetViewer(osmdScoreContainer) : null;
+
+  function switchView(view) {
+    activeView = view;
+    if (view === 'pianoroll') {
+      if (tabPianoRoll) tabPianoRoll.classList.add('active');
+      if (tabSheetMusic) tabSheetMusic.classList.remove('active');
+      if (pianoRollViewport) pianoRollViewport.style.display = 'block';
+      if (sheetMusicViewport) sheetMusicViewport.style.display = 'none';
+      if (chordProgressionStrip && currentNotes.length > 0) chordProgressionStrip.style.display = 'flex';
+    } else if (view === 'sheetmusic') {
+      if (tabPianoRoll) tabPianoRoll.classList.remove('active');
+      if (tabSheetMusic) tabSheetMusic.classList.add('active');
+      if (pianoRollViewport) pianoRollViewport.style.display = 'none';
+      if (sheetMusicViewport) sheetMusicViewport.style.display = 'block';
+      if (chordProgressionStrip) chordProgressionStrip.style.display = 'none';
+      if (sheetViewer && !sheetViewer.isLoaded && activeMusicxmlUrl) {
+        sheetViewer.loadScore(activeMusicxmlUrl);
+      }
+    }
+  }
+
+  if (tabPianoRoll) tabPianoRoll.addEventListener('click', () => switchView('pianoroll'));
+  if (tabSheetMusic) tabSheetMusic.addEventListener('click', () => switchView('sheetmusic'));
+
+  if (btnScoreZoomIn && sheetViewer) {
+    btnScoreZoomIn.addEventListener('click', () => {
+      currentScoreZoom = Math.min(2.0, currentScoreZoom + 0.15);
+      sheetViewer.setZoom(currentScoreZoom);
+      if (scoreZoomLabel) scoreZoomLabel.textContent = `${Math.round(currentScoreZoom * 100)}%`;
+    });
+  }
+  if (btnScoreZoomOut && sheetViewer) {
+    btnScoreZoomOut.addEventListener('click', () => {
+      currentScoreZoom = Math.max(0.5, currentScoreZoom - 0.15);
+      sheetViewer.setZoom(currentScoreZoom);
+      if (scoreZoomLabel) scoreZoomLabel.textContent = `${Math.round(currentScoreZoom * 100)}%`;
+    });
+  }
+
+  if (crossfaderSlider) {
+    crossfaderSlider.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      audioStemPlayer.setCrossfade(val);
+    });
+  }
 
   const trackMixerState = {
     muted: { keys: false, drums: false, vocals: false },
@@ -361,6 +434,16 @@ function initApp() {
       nativeAudio.currentTime = 0;
     } catch (e) {
       console.warn('Could not load native audio blob:', e);
+    }
+
+    if (audioStemPlayer?.ctx && file) {
+      file.arrayBuffer().then((ab) => {
+        return audioStemPlayer.ctx.decodeAudioData(ab.slice(0));
+      }).then((decodedBuffer) => {
+        audioStemPlayer.loadOriginalAudio(decodedBuffer);
+      }).catch((err) => {
+        console.warn('Could not decode original audio for stem player:', err);
+      });
     }
 
     // Display file summary pill
@@ -725,28 +808,81 @@ function initApp() {
       downloadZipBtn.style.display = 'none';
     }
 
+    // Sheet Music PDF download button
+    if (jobResult.downloadPdfUrl && downloadPdfBtn) {
+      downloadPdfBtn.href = jobResult.downloadPdfUrl;
+      downloadPdfBtn.download = `${baseName}_score.pdf`;
+      downloadPdfBtn.style.display = 'inline-flex';
+    } else if (downloadPdfBtn) {
+      downloadPdfBtn.style.display = 'none';
+    }
+
+    // Sheet Music MusicXML download button
+    if (jobResult.downloadMusicxmlUrl && downloadMusicxmlBtn) {
+      downloadMusicxmlBtn.href = jobResult.downloadMusicxmlUrl;
+      downloadMusicxmlBtn.download = `${baseName}_score.musicxml`;
+      downloadMusicxmlBtn.style.display = 'inline-flex';
+    } else if (downloadMusicxmlBtn) {
+      downloadMusicxmlBtn.style.display = 'none';
+    }
+
+    activeMusicxmlUrl = jobResult.downloadMusicxmlUrl || null;
+
+    // Harmonic & Beat Grid Analysis
+    try {
+      const tempoMap = extractTempoMap(parsedMidi.notes);
+      if (tempoMap.bpm && transportBpm && transportBpm.value === '120') {
+        transportBpm.value = tempoMap.bpm;
+        currentBpm = tempoMap.bpm;
+        metronome.setBpm(tempoMap.bpm);
+      }
+      const chords = analyzeChords(parsedMidi.notes, { bpm: currentBpm });
+      if (chordProgressionTrack && chords.length > 0) {
+        chordProgressionTrack.innerHTML = '';
+        for (const c of chords) {
+          const b = document.createElement('div');
+          b.className = 'chord-badge';
+          b.dataset.startTime = c.startTime;
+          b.dataset.endTime = c.endTime;
+          b.dataset.measure = c.measure;
+          b.innerHTML = `<span class="chord-symbol">${c.symbol}</span><span class="chord-measure">m.${c.measure}</span>`;
+          b.addEventListener('click', () => {
+            seekPlayback(c.startTime);
+          });
+          chordProgressionTrack.appendChild(b);
+        }
+        if (chordProgressionStrip) chordProgressionStrip.style.display = 'flex';
+      }
+    } catch (chordErr) {
+      console.warn('Chord analysis failed:', chordErr);
+    }
+
+    // A/B Crossfader availability
+    if (audioStemPlayer.hasOriginalAudio()) {
+      if (crossfaderContainer) crossfaderContainer.style.display = 'inline-flex';
+      audioStemPlayer.setCrossfade(1.0);
+      if (crossfaderSlider) crossfaderSlider.value = 1.0;
+    } else if (jobResult.jobId) {
+      const apiBase = getApiBaseUrl();
+      const gatewayAudioUrl = `${apiBase}/api/jobs/${jobResult.jobId}/audio`;
+      audioStemPlayer.loadOriginalAudio(gatewayAudioUrl).then((loaded) => {
+        if (loaded && crossfaderContainer) {
+          crossfaderContainer.style.display = 'inline-flex';
+          audioStemPlayer.setCrossfade(1.0);
+          if (crossfaderSlider) crossfaderSlider.value = 1.0;
+        }
+      }).catch(() => {});
+    }
+
     // Determine if multi-track (MultiTrack model, multitrack mode, downloadZipUrl present, or notes detected on multiple tracks)
     const tracksObj = parsedMidi.tracks || { keys: [], vocals: [], drums: [] };
-    const activeTrackCount = [
-      tracksObj.keys.length > 0,
-      tracksObj.drums.length > 0,
-      tracksObj.vocals.length > 0,
-    ].filter(Boolean).length;
+    const distinctTrackNames = new Set(parsedMidi.notes.map((n) => n.track || 'piano'));
     const isMultiTrack = (effectiveModel === 'MultiTrack') ||
       (jobResult.trackMode === 'multitrack') ||
       Boolean(jobResult.downloadZipUrl) ||
-      (activeTrackCount > 1);
+      (distinctTrackNames.size > 1);
 
-    if (trackMixerStrip) {
-      if (isMultiTrack) {
-        trackMixerStrip.style.display = 'flex';
-        if (badgeKeysCount) badgeKeysCount.textContent = `${tracksObj.keys.length} notes`;
-        if (badgeDrumsCount) badgeDrumsCount.textContent = `${tracksObj.drums.length} notes`;
-        if (badgeVocalsCount) badgeVocalsCount.textContent = `${tracksObj.vocals.length} notes`;
-      } else {
-        trackMixerStrip.style.display = 'none';
-      }
-    }
+    renderMixerStrips(parsedMidi.notes, isMultiTrack);
 
     // Reset mute/solo state
     resetMixerState();
@@ -785,65 +921,164 @@ function initApp() {
     stopPlayback();
   }
 
-  function resetMixerState() {
-    trackMixerState.muted = { keys: false, drums: false, vocals: false };
-    trackMixerState.soloed = { keys: false, drums: false, vocals: false };
+  function updateMixerBadges(notes = currentNotes) {
+    if (!trackMixerStrip) return;
+    const trackCounts = {};
+    for (const note of notes) {
+      const trk = note.track || 'piano';
+      trackCounts[trk] = (trackCounts[trk] || 0) + 1;
+    }
+    trackMixerStrip.querySelectorAll('.mixer-track-strip').forEach((strip) => {
+      const track = strip.dataset.track;
+      const badge = strip.querySelector('.track-badge');
+      if (badge && track) {
+        const count = trackCounts[track] || 0;
+        badge.textContent = `${count} notes`;
+      }
+    });
+  }
 
-    document.querySelectorAll('.btn-mixer-toggle').forEach((btn) => {
-      btn.classList.remove('active');
-    });
-    document.querySelectorAll('.mixer-track-strip').forEach((strip) => {
-      strip.classList.remove('muted', 'soloed');
-    });
+  function renderMixerStrips(notes = currentNotes, isMultiTrack = false) {
+    if (!trackMixerStrip) return;
+
+    if (!isMultiTrack) {
+      trackMixerStrip.style.display = 'none';
+      return;
+    }
+
+    trackMixerStrip.style.display = 'flex';
+
+    // Count notes per track
+    const trackCounts = {};
+    for (const note of notes) {
+      const trk = note.track || 'piano';
+      trackCounts[trk] = (trackCounts[trk] || 0) + 1;
+    }
+
+    const activeTracks = Object.keys(trackCounts);
+    const hasCustomTracks = activeTracks.some((t) => t !== 'keys' && t !== 'drums' && t !== 'vocals');
+
+    if (!hasCustomTracks && initialMixerHtml) {
+      trackMixerStrip.innerHTML = initialMixerHtml;
+      const bKeys = document.getElementById('badgeKeysCount');
+      const bDrums = document.getElementById('badgeDrumsCount');
+      const bVocals = document.getElementById('badgeVocalsCount');
+      if (bKeys) bKeys.textContent = `${trackCounts.keys || 0} notes`;
+      if (bDrums) bDrums.textContent = `${trackCounts.drums || 0} notes`;
+      if (bVocals) bVocals.textContent = `${trackCounts.vocals || 0} notes`;
+      wireMixerButtons();
+      return;
+    }
+
+    const currentTheme = (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light') ? 'light' : 'dark';
+    const palette = TRACK_COLORS[currentTheme] || TRACK_COLORS.dark;
+
+    let html = '';
+    for (const track of activeTracks) {
+      const count = trackCounts[track] || 0;
+      const colorToken = palette[track] || palette.keys || palette.piano || { base: '#f59e0b' };
+      const trackColor = colorToken.base;
+      const glyphEntry = (TOOLTIP_GLYPHS && TOOLTIP_GLYPHS[track]) ? TOOLTIP_GLYPHS[track] : `🎹 ${track}`;
+      const parts = glyphEntry.split(' ');
+      const glyph = parts[0];
+      const label = parts.slice(1).join(' ') || track;
+      const isMuted = Boolean(trackMixerState.muted[track]);
+      const isSoloed = Boolean(trackMixerState.soloed[track]);
+
+      html += `
+        <div class="mixer-track-strip ${isMuted ? 'muted' : ''} ${isSoloed ? 'soloed' : ''}" data-track="${track}">
+          <div class="mixer-track-header">
+            <span class="track-color-indicator ${track}" style="background-color: ${trackColor};"></span>
+            <span class="track-glyph">${glyph}</span>
+            <span class="track-name">${label}</span>
+            <span class="track-badge">${count} notes</span>
+          </div>
+          <div class="mixer-controls">
+            <button type="button" class="btn-mixer-toggle btn-mute ${isMuted ? 'active' : ''}" data-track="${track}" title="Mute track" data-i18n-title="tooltipMute">M</button>
+            <button type="button" class="btn-mixer-toggle btn-solo ${isSoloed ? 'active' : ''}" data-track="${track}" title="Solo track" data-i18n-title="tooltipSolo">S</button>
+          </div>
+        </div>
+      `;
+    }
+
+    trackMixerStrip.innerHTML = html;
+    wireMixerButtons();
+  }
+
+  function resetMixerState() {
+    trackMixerState.muted = {};
+    trackMixerState.soloed = {};
+
+    if (trackMixerStrip) {
+      trackMixerStrip.querySelectorAll('.btn-mixer-toggle').forEach((btn) => {
+        btn.classList.remove('active');
+      });
+      trackMixerStrip.querySelectorAll('.mixer-track-strip').forEach((strip) => {
+        strip.classList.remove('muted', 'soloed');
+      });
+    }
 
     pianoRoll.setTrackState(trackMixerState);
     synth.setTrackState(trackMixerState);
-    audioStemPlayer.setTrackMute('keys', false);
-    audioStemPlayer.setTrackMute('drums', false);
-    audioStemPlayer.setTrackMute('vocals', false);
-    audioStemPlayer.setTrackSolo('keys', false);
-    audioStemPlayer.setTrackSolo('drums', false);
-    audioStemPlayer.setTrackSolo('vocals', false);
+    if (typeof audioStemPlayer.setTrackState === 'function') {
+      audioStemPlayer.setTrackState(trackMixerState);
+    }
   }
 
-  // Mixer Mute / Solo Buttons
-  document.querySelectorAll('.btn-mixer-toggle.btn-mute').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const track = btn.dataset.track;
-      if (!track) return;
-      trackMixerState.muted[track] = !trackMixerState.muted[track];
-      btn.classList.toggle('active', trackMixerState.muted[track]);
+  function wireMixerButtons() {
+    if (!trackMixerStrip) return;
 
-      const strip = btn.closest('.mixer-track-strip');
-      if (strip) {
-        strip.classList.toggle('muted', trackMixerState.muted[track]);
-      }
+    trackMixerStrip.querySelectorAll('.btn-mixer-toggle.btn-mute').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const track = btn.dataset.track;
+        if (!track) return;
+        trackMixerState.muted[track] = !trackMixerState.muted[track];
+        btn.classList.toggle('active', Boolean(trackMixerState.muted[track]));
 
-      pianoRoll.setTrackState(trackMixerState);
-      synth.setTrackState(trackMixerState);
-      audioStemPlayer.setTrackMute(track, trackMixerState.muted[track]);
+        const strip = btn.closest('.mixer-track-strip');
+        if (strip) {
+          strip.classList.toggle('muted', Boolean(trackMixerState.muted[track]));
+        }
+
+        pianoRoll.setTrackState(trackMixerState);
+        synth.setTrackState(trackMixerState);
+        if (typeof audioStemPlayer.setTrackState === 'function') {
+          audioStemPlayer.setTrackState(trackMixerState);
+        }
+        if (typeof audioStemPlayer.setTrackMute === 'function') {
+          audioStemPlayer.setTrackMute(track, Boolean(trackMixerState.muted[track]));
+        }
+      };
     });
-  });
 
-  document.querySelectorAll('.btn-mixer-toggle.btn-solo').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const track = btn.dataset.track;
-      if (!track) return;
-      trackMixerState.soloed[track] = !trackMixerState.soloed[track];
-      btn.classList.toggle('active', trackMixerState.soloed[track]);
+    trackMixerStrip.querySelectorAll('.btn-mixer-toggle.btn-solo').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const track = btn.dataset.track;
+        if (!track) return;
+        trackMixerState.soloed[track] = !trackMixerState.soloed[track];
+        btn.classList.toggle('active', Boolean(trackMixerState.soloed[track]));
 
-      const strip = btn.closest('.mixer-track-strip');
-      if (strip) {
-        strip.classList.toggle('soloed', trackMixerState.soloed[track]);
-      }
+        const strip = btn.closest('.mixer-track-strip');
+        if (strip) {
+          strip.classList.toggle('soloed', Boolean(trackMixerState.soloed[track]));
+        }
 
-      pianoRoll.setTrackState(trackMixerState);
-      synth.setTrackState(trackMixerState);
-      audioStemPlayer.setTrackSolo(track, trackMixerState.soloed[track]);
+        pianoRoll.setTrackState(trackMixerState);
+        synth.setTrackState(trackMixerState);
+        if (typeof audioStemPlayer.setTrackState === 'function') {
+          audioStemPlayer.setTrackState(trackMixerState);
+        }
+        if (typeof audioStemPlayer.setTrackSolo === 'function') {
+          audioStemPlayer.setTrackSolo(track, Boolean(trackMixerState.soloed[track]));
+        }
+      };
     });
-  });
+  }
+
+  // Initial binding of mixer buttons
+  wireMixerButtons();
 
   // 6. Audio Synthesis & Transport Controls
   function applyPlaybackModeVolumes() {
@@ -902,12 +1137,23 @@ function initApp() {
 
     if (playbackMode !== 'audio') {
       if (useStems) {
+        // Fallback: If any active track's stem audio failed to load or is missing,
+        // synthesize those missing notes in parallel so no track is ever silent!
+        const missingTrackNotes = currentNotes.filter((n) => {
+          const trk = n.track || 'keys';
+          return !audioStemPlayer.isStemLoaded(trk);
+        });
+        if (missingTrackNotes.length > 0) {
+          synth.playNotes(missingTrackNotes, startPos, null, null);
+        }
+
         audioStemPlayer.play(startPos, (currentTime) => {
           if (playbackMode === 'synth') {
             pianoRoll.setPlayhead(currentTime);
             updateTimeDisplay(currentTime, currentTrackDuration);
           }
         }, () => {
+          synth.stop();
           stopPlayback();
         });
       } else {
@@ -936,6 +1182,24 @@ function initApp() {
 
       pianoRoll.setPlayhead(currentTime);
       updateTimeDisplay(currentTime, currentTrackDuration);
+
+      // Sync active chord badge in progression strip
+      if (chordProgressionTrack && chordProgressionTrack.children.length > 0) {
+        for (const badge of chordProgressionTrack.children) {
+          const start = parseFloat(badge.dataset.startTime || '0');
+          const end = parseFloat(badge.dataset.endTime || '0');
+          if (currentTime >= start && currentTime < end) {
+            badge.classList.add('active');
+          } else {
+            badge.classList.remove('active');
+          }
+        }
+      }
+
+      // Sync sheet music score cursor
+      if (sheetViewer && sheetViewer.isLoaded) {
+        sheetViewer.syncCursor(currentTime, currentTrackDuration);
+      }
 
       if (currentTrackDuration > 0 && currentTime >= currentTrackDuration) {
         stopPlayback();
@@ -1021,12 +1285,23 @@ function initApp() {
       if (playbackMode !== 'audio') {
         const useStems = shouldPlayStudioStems(Boolean(activeStemUrls), isScorePristine, audioStemPlayer.isLoaded());
         if (useStems) {
+          const missingTrackNotes = currentNotes.filter((n) => {
+            const trk = n.track || 'keys';
+            return !audioStemPlayer.isStemLoaded(trk);
+          });
+          if (missingTrackNotes.length > 0) {
+            synth.playNotes(missingTrackNotes, timeSec, null, null);
+          }
+
           audioStemPlayer.play(timeSec, (pos) => {
             if (playbackMode === 'synth') {
               pianoRoll.setPlayhead(pos);
               updateTimeDisplay(pos, totalDur);
             }
-          }, () => stopPlayback());
+          }, () => {
+            synth.stop();
+            stopPlayback();
+          });
         } else {
           synth.playNotes(currentNotes, timeSec, (pos) => {
             if (playbackMode === 'synth') {
@@ -1202,6 +1477,7 @@ function initApp() {
     invalidateScore();
     if (statNotesCount) statNotesCount.textContent = notes.length;
     if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+    updateMixerBadges(notes);
   };
 
   const transposeActions = [
@@ -1298,12 +1574,23 @@ function initApp() {
         const curTime = synth.getCurrentTime();
         synth.stop();
         if (shouldPlayStudioStems(Boolean(activeStemUrls), isScorePristine, audioStemPlayer.isLoaded()) && playbackMode !== 'audio') {
+          const missingTrackNotes = currentNotes.filter((n) => {
+            const trk = n.track || 'keys';
+            return !audioStemPlayer.isStemLoaded(trk);
+          });
+          if (missingTrackNotes.length > 0) {
+            synth.playNotes(missingTrackNotes, curTime, null, null);
+          }
+
           audioStemPlayer.play(curTime, (pos) => {
             if (playbackMode === 'synth') {
               pianoRoll.setPlayhead(pos);
               updateTimeDisplay(pos, currentTrackDuration);
             }
-          }, () => stopPlayback());
+          }, () => {
+            synth.stop();
+            stopPlayback();
+          });
         }
       }
     });
@@ -1344,6 +1631,15 @@ function initApp() {
     analysisUI.disableSession();
     if (trackMixerStrip) trackMixerStrip.style.display = 'none';
     if (downloadZipBtn) downloadZipBtn.style.display = 'none';
+    if (downloadPdfBtn) downloadPdfBtn.style.display = 'none';
+    if (downloadMusicxmlBtn) downloadMusicxmlBtn.style.display = 'none';
+    switchView('pianoroll');
+    if (chordProgressionStrip) chordProgressionStrip.style.display = 'none';
+    if (chordProgressionTrack) chordProgressionTrack.innerHTML = '';
+    if (crossfaderContainer) crossfaderContainer.style.display = 'none';
+    if (crossfaderSlider) crossfaderSlider.value = 1;
+    if (sheetViewer) sheetViewer.clear();
+    activeMusicxmlUrl = null;
     pianoRoll.setNotes([], 10);
     resultsCard.classList.remove('active');
     const mainEl = document.querySelector('.app-main');

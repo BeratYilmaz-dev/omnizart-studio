@@ -159,16 +159,23 @@ export function validateCallbackPayload(payload: unknown): ValidationResult {
     return { valid: false, error: 'Field "downloadZipUrl" must be a string if provided' };
   }
 
+  if (p.downloadPdfUrl !== undefined && typeof p.downloadPdfUrl !== 'string') {
+    return { valid: false, error: 'Field "downloadPdfUrl" must be a string if provided' };
+  }
+
+  if (p.downloadMusicxmlUrl !== undefined && typeof p.downloadMusicxmlUrl !== 'string') {
+    return { valid: false, error: 'Field "downloadMusicxmlUrl" must be a string if provided' };
+  }
+
   if (p.multiTrackStats !== undefined) {
     if (!p.multiTrackStats || typeof p.multiTrackStats !== 'object' || Array.isArray(p.multiTrackStats)) {
       return { valid: false, error: 'Field "multiTrackStats" must be an object if provided' };
     }
 
     const mts = p.multiTrackStats as Record<string, unknown>;
-    const stemKeys = ['drums', 'vocals', 'keys'] as const;
-    for (const stem of stemKeys) {
-      if (mts[stem] !== undefined) {
-        const res = validateMidiStatsObject(mts[stem], `multiTrackStats.${stem}`);
+    for (const [stem, stemVal] of Object.entries(mts)) {
+      if (stemVal !== undefined) {
+        const res = validateMidiStatsObject(stemVal, `multiTrackStats.${stem}`);
         if (!res.valid) {
           return res;
         }

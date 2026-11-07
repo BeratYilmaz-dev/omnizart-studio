@@ -229,17 +229,42 @@ jobsRouter.post('/:id/uploaded', async (c) => {
     );
   }
 
+  // Generate presigned sheet music PUT URLs
+  const [pdfPutUrl, musicxmlPutUrl] = await Promise.all([
+    r2Service.createPresignedUploadUrl(`sheets/${id}.pdf`, 'application/pdf'),
+    r2Service.createPresignedUploadUrl(`sheets/${id}.musicxml`, 'application/xml'),
+  ]);
+
   // Generate presigned stem audio PUT URLs
   const stemPutUrls: Record<string, string> = {};
   if (job.model === 'MultiTrack') {
-    const [keysPut, vocalsPut, drumsPut] = await Promise.all([
-      r2Service.createPresignedUploadUrl(`audio/${id}_keys.mp3`, 'audio/mpeg'),
-      r2Service.createPresignedUploadUrl(`audio/${id}_vocals.mp3`, 'audio/mpeg'),
-      r2Service.createPresignedUploadUrl(`audio/${id}_drums.mp3`, 'audio/mpeg'),
-    ]);
-    stemPutUrls.keys = keysPut;
-    stemPutUrls.vocals = vocalsPut;
-    stemPutUrls.drums = drumsPut;
+    const allStems = [
+      'keys',
+      'vocals',
+      'drums',
+      'piano',
+      'guitar',
+      'bass',
+      'strings',
+      'winds',
+      'brass',
+      'synth_lead',
+      'synth_pad',
+      'chromatic_percussion',
+      'other',
+    ];
+    const presigned = await Promise.all(
+      allStems.map(async (stemKey) => {
+        const url = await r2Service.createPresignedUploadUrl(
+          `audio/${id}_${stemKey}.mp3`,
+          'audio/mpeg'
+        );
+        return [stemKey, url] as const;
+      })
+    );
+    for (const [stemKey, putUrl] of presigned) {
+      stemPutUrls[stemKey] = putUrl;
+    }
   } else if (job.model === 'Drum') {
     stemPutUrls.drums = await r2Service.createPresignedUploadUrl(`audio/${id}_drums.mp3`, 'audio/mpeg');
   } else if (job.model === 'Vocal') {
@@ -262,6 +287,9 @@ jobsRouter.post('/:id/uploaded', async (c) => {
       midiPutUrl,
       ...(zipPutUrl ? { zipPutUrl } : {}),
       stemPutUrls,
+      pdfPutUrl,
+      musicxmlPutUrl,
+      format: 'all',
       preferredInstrument: job.preferredInstrument || 'piano',
       callbackUrl,
       callbackToken,
@@ -295,9 +323,11 @@ jobsRouter.get('/:id', async (c) => {
   }
 
   if (job.status === 'done') {
-    const downloadMidiUrl = await r2Service.createPresignedDownloadUrl(
-      `midi/${id}.mid`
-    );
+    const [downloadMidiUrl, downloadPdfUrl, downloadMusicxmlUrl] = await Promise.all([
+      r2Service.createPresignedDownloadUrl(`midi/${id}.mid`),
+      r2Service.createPresignedDownloadUrl(`sheets/${id}.pdf`),
+      r2Service.createPresignedDownloadUrl(`sheets/${id}.musicxml`),
+    ]);
     let downloadZipUrl: string | undefined = undefined;
     if (job.model === 'MultiTrack' || job.trackMode === 'multitrack') {
       downloadZipUrl = await r2Service.createPresignedDownloadUrl(
@@ -308,17 +338,31 @@ jobsRouter.get('/:id', async (c) => {
 
     let stemAudioUrls: StemAudioUrls | undefined = undefined;
     if (job.hasAudioStems) {
-      if (job.model === 'MultiTrack' || job.trackMode === 'multitrack') {
-        const [keysUrl, vocalsUrl, drumsUrl] = await Promise.all([
-          r2Service.createPresignedDownloadUrl(`audio/${id}_keys.mp3`),
-          r2Service.createPresignedDownloadUrl(`audio/${id}_vocals.mp3`),
-          r2Service.createPresignedDownloadUrl(`audio/${id}_drums.mp3`),
-        ]);
-        stemAudioUrls = {
-          keys: keysUrl,
-          vocals: vocalsUrl,
-          drums: drumsUrl,
-        };
+      if (
+        job.model === 'MultiTrack' ||
+        job.trackMode === 'multitrack' ||
+        (job.multiTrackStats && Object.keys(job.multiTrackStats).length > 0)
+      ) {
+        const stemKeys = new Set<string>();
+        if (job.multiTrackStats && typeof job.multiTrackStats === 'object') {
+          for (const key of Object.keys(job.multiTrackStats)) {
+            if (job.multiTrackStats[key] !== undefined && job.multiTrackStats[key] !== null) {
+              stemKeys.add(key);
+            }
+          }
+        }
+        if (stemKeys.size === 0) {
+          stemKeys.add('keys');
+          stemKeys.add('vocals');
+          stemKeys.add('drums');
+        }
+        const entries = await Promise.all(
+          Array.from(stemKeys).map(async (stem) => {
+            const url = await r2Service.createPresignedDownloadUrl(`audio/${id}_${stem}.mp3`);
+            return [stem, url] as const;
+          })
+        );
+        stemAudioUrls = Object.fromEntries(entries);
       } else if (job.model === 'Drum') {
         stemAudioUrls = {
           drums: await r2Service.createPresignedDownloadUrl(`audio/${id}_drums.mp3`),
@@ -340,6 +384,8 @@ jobsRouter.get('/:id', async (c) => {
       stageMessage: 'Transcription complete',
       downloadMidiUrl,
       ...(downloadZipUrl ? { downloadZipUrl } : {}),
+      ...(downloadPdfUrl ? { downloadPdfUrl } : {}),
+      ...(downloadMusicxmlUrl ? { downloadMusicxmlUrl } : {}),
       ...(stemAudioUrls ? { stemAudioUrls } : {}),
       hasAudioStems: Boolean(job.hasAudioStems),
       preferredInstrument: job.preferredInstrument,
@@ -408,4 +454,103 @@ jobsRouter.get('/:id', async (c) => {
     stageMessage: `Job status is ${job.status}`,
   };
   return c.json(res, 200);
+});
+
+/**
+ * GET /api/jobs/:id/audio: Gateway to stream or redirect to original uploaded audio.
+ */
+jobsRouter.get('/:id/audio', async (c) => {
+  const id = c.req.param('id');
+  const jobRepo = c.get('jobRepo');
+  const r2Service = c.get('r2Service');
+
+  const job = await jobRepo.findById(id);
+  if (!job) {
+    return c.json({ error: 'Job not found' }, 404);
+  }
+
+  const storageKey = `raw/${id}.audio`;
+  const storage = (c.env as any)?.STORAGE || (c.env as any)?.BUCKET;
+
+  if (storage && typeof storage.get === 'function') {
+    const object = await storage.get(storageKey);
+    if (object) {
+      const headers = new Headers();
+      object.writeHttpMetadata?.(headers);
+      if (object.httpEtag) headers.set('etag', object.httpEtag);
+      headers.set('Content-Type', getAudioContentType(job.audioFilename || 'audio.mp3'));
+      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Cache-Control', 'public, max-age=86400');
+      return new Response(object.body, { headers });
+    }
+  }
+
+  const downloadUrl = await r2Service.createPresignedDownloadUrl(storageKey);
+  return c.redirect(downloadUrl, 302);
+});
+
+/**
+ * GET /api/jobs/:id/sheets/xml: Gateway to stream or redirect to MusicXML sheet music.
+ */
+jobsRouter.get('/:id/sheets/xml', async (c) => {
+  const id = c.req.param('id');
+  const jobRepo = c.get('jobRepo');
+  const r2Service = c.get('r2Service');
+
+  const job = await jobRepo.findById(id);
+  if (!job) {
+    return c.json({ error: 'Job not found' }, 404);
+  }
+
+  const storageKey = `sheets/${id}.musicxml`;
+  const storage = (c.env as any)?.STORAGE || (c.env as any)?.BUCKET;
+
+  if (storage && typeof storage.get === 'function') {
+    const object = await storage.get(storageKey);
+    if (object) {
+      const headers = new Headers();
+      object.writeHttpMetadata?.(headers);
+      if (object.httpEtag) headers.set('etag', object.httpEtag);
+      headers.set('Content-Type', 'application/xml; charset=utf-8');
+      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Cache-Control', 'public, max-age=86400');
+      return new Response(object.body, { headers });
+    }
+  }
+
+  const downloadUrl = await r2Service.createPresignedDownloadUrl(storageKey);
+  return c.redirect(downloadUrl, 302);
+});
+
+/**
+ * GET /api/jobs/:id/sheets/pdf: Gateway to stream or redirect to PDF sheet music.
+ */
+jobsRouter.get('/:id/sheets/pdf', async (c) => {
+  const id = c.req.param('id');
+  const jobRepo = c.get('jobRepo');
+  const r2Service = c.get('r2Service');
+
+  const job = await jobRepo.findById(id);
+  if (!job) {
+    return c.json({ error: 'Job not found' }, 404);
+  }
+
+  const storageKey = `sheets/${id}.pdf`;
+  const storage = (c.env as any)?.STORAGE || (c.env as any)?.BUCKET;
+
+  if (storage && typeof storage.get === 'function') {
+    const object = await storage.get(storageKey);
+    if (object) {
+      const headers = new Headers();
+      object.writeHttpMetadata?.(headers);
+      if (object.httpEtag) headers.set('etag', object.httpEtag);
+      headers.set('Content-Type', 'application/pdf');
+      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Cache-Control', 'public, max-age=86400');
+      return new Response(object.body, { headers });
+    }
+  }
+
+  const downloadUrl = await r2Service.createPresignedDownloadUrl(storageKey);
+  return c.redirect(downloadUrl, 302);
 });
