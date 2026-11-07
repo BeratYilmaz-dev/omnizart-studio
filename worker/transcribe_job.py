@@ -22,7 +22,7 @@ MAX_FILE_SIZE_BYTES = 36700160  # 35 MB
 MAX_AUDIO_DURATION_SEC = 360    # 6 minutes
 ALLOWED_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "MultiTrack")
 ALLOWED_TRANSCRIPTION_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "Pop")
-TRANSCRIPTION_TIMEOUT_SEC = 500
+TRANSCRIPTION_TIMEOUT_SEC = 700
 
 
 def send_callback(callback_url: str, token: str, payload: Dict[str, Any], timeout: int = 15) -> requests.Response:
@@ -210,6 +210,38 @@ def run_transcription(
     )
 
 
+def run_yourmt3_transcription(
+    audio_path: Path,
+    output_dir: Path,
+    model_name: str = "yourmt3",
+) -> Path:
+    """Execute single-pass multi-track music transcription using YourMT3 via mt3_infer."""
+    try:
+        from mt3_infer import transcribe
+    except ImportError as e:
+        raise RuntimeError(
+            "mt3_infer is not installed. Please install mt3-infer to use YourMT3."
+        ) from e
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    resolved_output = output_dir.resolve()
+    resolved_audio = audio_path.resolve()
+    out_midi_path = resolved_output / "yourmt3_raw.mid"
+
+    midi_obj = transcribe(str(resolved_audio), model=model_name)
+    if hasattr(midi_obj, "write"):
+        midi_obj.write(str(out_midi_path))
+    elif hasattr(midi_obj, "save"):
+        midi_obj.save(str(out_midi_path))
+    else:
+        raise TypeError(f"Unknown MIDI object type returned by mt3_infer: {type(midi_obj)}")
+
+    if not out_midi_path.exists() or out_midi_path.stat().st_size == 0:
+        raise FileNotFoundError(f"YourMT3 produced no MIDI output at {out_midi_path}")
+
+    return out_midi_path
+
+
 def extract_midi_metrics(midi_path: Path) -> Dict[str, Any]:
     """Extract note metrics and pitch bounds from generated MIDI file."""
     try:
@@ -323,37 +355,56 @@ def run_pipeline(
             )
 
         if model == "MultiTrack":
-            from merge_stems import merge_stems
+            from merge_stems import merge_stems, split_and_normalize_stems
 
-            drum_dir = scratch_path / "drum"
-            vocal_dir = scratch_path / "vocal"
-            music_dir = scratch_path / "music"
+            multitrack_mid = None
+            stems_zip = None
+            multi_track_stats = None
 
-            drum_mid = None
+            # Primary Path: Fast single-pass YourMT3 transcription
             try:
-                drum_mid = run_transcription(input_audio, drum_dir, model="Drum")
-            except Exception as e:
-                print(f"Warning: Drum transcription failed or produced no output: {e}", file=sys.stderr)
+                raw_mt3_midi = run_yourmt3_transcription(input_audio, scratch_path)
+                multitrack_mid, stems_zip, multi_track_stats = split_and_normalize_stems(
+                    raw_mt3_midi, scratch_path
+                )
+            except Exception as mt3_err:
+                print(
+                    f"Warning: YourMT3 single-pass transcription failed or unavailable ({mt3_err}), "
+                    "falling back to legacy Omnizart multi-pass pipeline",
+                    file=sys.stderr,
+                )
 
-            vocal_mid = None
-            try:
-                vocal_mid = run_transcription(input_audio, vocal_dir, model="Vocal")
-            except Exception as e:
-                print(f"Warning: Vocal transcription failed or produced no output: {e}", file=sys.stderr)
+            # Fallback Path: Legacy multi-pass Omnizart (Drum + Vocal + Piano)
+            if multitrack_mid is None or not multitrack_mid.exists():
+                drum_dir = scratch_path / "drum"
+                vocal_dir = scratch_path / "vocal"
+                music_dir = scratch_path / "music"
 
-            keys_mid = None
-            try:
-                keys_mid = run_transcription(input_audio, music_dir, model="Pop")
-            except Exception as e:
-                print(f"Warning: Music Pop transcription failed or produced no output: {e}", file=sys.stderr)
+                drum_mid = None
+                try:
+                    drum_mid = run_transcription(input_audio, drum_dir, model="Drum")
+                except Exception as e:
+                    print(f"Warning: Drum transcription failed or produced no output: {e}", file=sys.stderr)
 
-            stem_files = {
-                "drums": drum_mid,
-                "vocals": vocal_mid,
-                "keys": keys_mid,
-            }
+                vocal_mid = None
+                try:
+                    vocal_mid = run_transcription(input_audio, vocal_dir, model="Vocal")
+                except Exception as e:
+                    print(f"Warning: Vocal transcription failed or produced no output: {e}", file=sys.stderr)
 
-            multitrack_mid, stems_zip, multi_track_stats = merge_stems(stem_files, scratch_path)
+                keys_mid = None
+                try:
+                    keys_mid = run_transcription(input_audio, music_dir, model="Piano")
+                except Exception as e:
+                    print(f"Warning: Music Piano transcription failed or produced no output: {e}", file=sys.stderr)
+
+                stem_files = {
+                    "drums": drum_mid,
+                    "vocals": vocal_mid,
+                    "keys": keys_mid,
+                }
+
+                multitrack_mid, stems_zip, multi_track_stats = merge_stems(stem_files, scratch_path)
 
             metrics = extract_midi_metrics(multitrack_mid)
             if metrics["totalNotes"] == 0:

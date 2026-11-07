@@ -7,6 +7,7 @@ import {
   TRACK_COLORS,
   PianoRoll
 } from '../js/pianoroll.js';
+import { StudioSynth } from '../js/synth.js';
 
 describe('PianoRoll Core Helpers & Track Palettes', () => {
   it('correctly maps MIDI numbers to note names with octave offsets', () => {
@@ -226,5 +227,370 @@ describe('Metronome Engine & Aksak Rhythm Calculations', () => {
     pr.setTimeSignature('5/8');
     const meter58 = pr.getMeterInfo();
     assert.deepStrictEqual(meter58.subdivisions, [2, 3]);
+  });
+});
+
+describe('StudioSynth High-Definition Procedural Acoustic & Drum Engine', () => {
+  it('exports MIDI_DRUM_MAP with standard General MIDI drum pitches', async () => {
+    const { MIDI_DRUM_MAP } = await import('../js/synth.js');
+    assert.ok(MIDI_DRUM_MAP, 'MIDI_DRUM_MAP should be exported');
+    assert.strictEqual(MIDI_DRUM_MAP[35], 'kick');
+    assert.strictEqual(MIDI_DRUM_MAP[36], 'kick');
+    assert.strictEqual(MIDI_DRUM_MAP[38], 'snare');
+    assert.strictEqual(MIDI_DRUM_MAP[40], 'snare');
+    assert.strictEqual(MIDI_DRUM_MAP[42], 'hihat_closed');
+    assert.strictEqual(MIDI_DRUM_MAP[46], 'hihat_open');
+    assert.strictEqual(MIDI_DRUM_MAP[49], 'crash');
+  });
+
+  it('initializes StudioSynth synchronously with zero external soundfont dependencies', async () => {
+    const { StudioSynth } = await import('../js/synth.js');
+    const synth = new StudioSynth();
+    assert.strictEqual(synth.soundfontsReady, undefined);
+    assert.strictEqual(typeof synth.calculatePianoCutoff, 'function');
+  });
+
+  it('calculatePianoCutoff calculates dynamic acoustic brightness from velocity', async () => {
+    const { StudioSynth } = await import('../js/synth.js');
+    const synth = new StudioSynth();
+    const softCutoff = synth.calculatePianoCutoff(25);
+    const midCutoff = synth.calculatePianoCutoff(75);
+    const hardCutoff = synth.calculatePianoCutoff(125);
+
+    assert.ok(softCutoff >= 1200 && softCutoff <= 1800, `soft cutoff ${softCutoff} should be warm`);
+    assert.ok(hardCutoff >= 5500 && hardCutoff <= 6600, `hard cutoff ${hardCutoff} should be bright`);
+    assert.ok(hardCutoff > midCutoff && midCutoff > softCutoff, 'cutoff must scale monotonically with velocity');
+  });
+
+  it('creates dual-layer acoustic piano voice with fundamental and harmonic overtone', async () => {
+    const { StudioSynth } = await import('../js/synth.js');
+    const synth = new StudioSynth();
+
+    const createdOscs = [];
+    const mockAudioContext = {
+      currentTime: 1.0,
+      sampleRate: 44100,
+      createOscillator() {
+        const osc = {
+          frequency: { setValueAtTime: () => {} },
+          detune: { setValueAtTime: (val) => { osc._detune = val; } },
+          type: 'sine',
+          connect: () => {},
+          disconnect: () => {},
+          start: () => {},
+          stop: () => {},
+        };
+        createdOscs.push(osc);
+        return osc;
+      },
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: () => {},
+            linearRampToValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+            cancelScheduledValues: () => {},
+            value: 0.2,
+          },
+          connect: () => {},
+          disconnect: () => {},
+        };
+      },
+      createBiquadFilter() {
+        return {
+          frequency: {
+            setValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+          },
+          Q: { setValueAtTime: () => {} },
+          type: 'lowpass',
+          connect: () => {},
+          disconnect: () => {},
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect: () => {},
+          disconnect: () => {},
+          start: () => {},
+          stop: () => {},
+        };
+      },
+      createBuffer() {
+        return {
+          getChannelData: () => new Float32Array(100),
+        };
+      },
+    };
+
+    synth.ctx = mockAudioContext;
+    synth.limiter = mockAudioContext.createGain();
+
+    synth.startVoice('keys_60_1.0', { pitch: 60, velocity: 100, track: 'keys' });
+
+    // Must create at least 2 oscillators (Layer 1 Fundamental + Layer 2 Harmonic)
+    assert.ok(createdOscs.length >= 2, `expected at least 2 oscillators for dual-layer piano, got ${createdOscs.length}`);
+    const voice = synth.activeVoices.get('keys_60_1.0');
+    assert.ok(voice, 'active voice should be tracked');
+    assert.ok(voice.isDualLayer, 'voice should be marked as isDualLayer acoustic physical model');
+
+    // Test stopVoice cleanly clears voice
+    synth.stopVoice('keys_60_1.0', voice);
+    assert.strictEqual(synth.activeVoices.has('keys_60_1.0'), false);
+  });
+
+  it('calculates inharmonic partial frequencies according to string stiffness formula', () => {
+    const synth = new StudioSynth();
+    const f0 = 440; // A4
+
+    // Fundamental (n=1) must equal f0 exactly
+    assert.strictEqual(synth.calculateInharmonicFreq(f0, 1), f0);
+
+    // Partials (n=2..7) must be sharp of exact integer harmonics (fn > n * f0)
+    for (let n = 2; n <= 7; n++) {
+      const fn = synth.calculateInharmonicFreq(f0, n);
+      const pureHarmonic = n * f0;
+      assert.ok(fn > pureHarmonic, `partial ${n} (${fn} Hz) must be sharp of pure harmonic (${pureHarmonic} Hz)`);
+      // Ratio fn / pureHarmonic should increase as n increases (higher partials are stiffer)
+      const prevRatio = (synth.calculateInharmonicFreq(f0, n - 1) / ((n - 1) * f0));
+      const curRatio = fn / pureHarmonic;
+      assert.ok(curRatio >= prevRatio, `inharmonicity ratio must increase with partial index n: ${curRatio} >= ${prevRatio}`);
+    }
+  });
+
+  it('implements pitch-aware key tracking in calculatePianoCutoff', () => {
+    const synth = new StudioSynth();
+    const vel = 80;
+
+    const bassCutoff = synth.calculatePianoCutoff(vel, 21);   // A0 (27.5 Hz)
+    const midCutoff = synth.calculatePianoCutoff(vel, 60);    // C4 (261.63 Hz)
+    const trebleCutoff = synth.calculatePianoCutoff(vel, 96); // C7 (2093 Hz)
+
+    assert.ok(trebleCutoff > midCutoff, `treble cutoff (${trebleCutoff}) must be higher than mid (${midCutoff}) to preserve brilliance`);
+    assert.ok(midCutoff > bassCutoff, `mid cutoff (${midCutoff}) must be higher than bass (${bassCutoff}) to prevent harsh low-end buzz`);
+  });
+
+  it('instantiates full additive partial bank with true unison beating and two-stage decay buses', () => {
+    const synth = new StudioSynth();
+    const createdOscs = [];
+    const detuneValues = [];
+
+    const mockAudioContext = {
+      currentTime: 2.0,
+      sampleRate: 44100,
+      createOscillator() {
+        const osc = {
+          frequency: { setValueAtTime: () => {} },
+          detune: {
+            setValueAtTime: (val) => {
+              detuneValues.push(val);
+              osc._detune = val;
+            },
+          },
+          type: 'sine',
+          connect: () => {},
+          disconnect: () => {},
+          start: () => {},
+          stop: () => {},
+        };
+        createdOscs.push(osc);
+        return osc;
+      },
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: () => {},
+            linearRampToValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+            cancelScheduledValues: () => {},
+            value: 1.0,
+          },
+          connect: () => {},
+          disconnect: () => {},
+        };
+      },
+      createBiquadFilter() {
+        return {
+          frequency: {
+            setValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+          },
+          Q: { setValueAtTime: () => {} },
+          type: 'lowpass',
+          connect: () => {},
+          disconnect: () => {},
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect: () => {},
+          disconnect: () => {},
+          start: () => {},
+          stop: () => {},
+        };
+      },
+      createBuffer() {
+        return {
+          getChannelData: () => new Float32Array(100),
+        };
+      },
+    };
+
+    synth.ctx = mockAudioContext;
+    synth.limiter = mockAudioContext.createGain();
+
+    // Trigger Middle C (pitch 60, > 120 Hz, so gets Unison String B)
+    synth.startVoice('keys_60_2.0', { pitch: 60, velocity: 90, track: 'keys' });
+
+    const voice = synth.activeVoices.get('keys_60_2.0');
+    assert.ok(voice, 'active voice should exist');
+    assert.ok(voice.isAdditivePiano, 'voice should be marked as isAdditivePiano');
+
+    // 8 oscillators: String A + String B (unison) + 6 inharmonic partials (n=2..7)
+    assert.strictEqual(voice.oscs.length, 8, 'should instantiate 8 sine oscillators for mid/treble piano note');
+    assert.strictEqual(voice.buses.length, 3, 'should use 3 decay buses (body, mid, high)');
+
+    // Unison detuning should have occurred (-1.2 and +1.2 cents)
+    assert.ok(detuneValues.includes(-1.2), 'should detune String A by -1.2 cents for slow unison beating');
+    assert.ok(detuneValues.includes(1.2), 'should detune String B by +1.2 cents for slow unison beating');
+
+    synth.stopVoices();
+    assert.strictEqual(synth.activeVoices.size, 0, 'stopVoices should cleanly clear all voices');
+  });
+
+  it('triggers physical-modeled drums across GM percussion pitches without errors', () => {
+    const synth = new StudioSynth();
+    const mockAudioContext = {
+      currentTime: 10,
+      sampleRate: 44100,
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime() {},
+            linearRampToValueAtTime() {},
+            exponentialRampToValueAtTime() {},
+            cancelScheduledValues() {},
+            value: 0.2,
+          },
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createBiquadFilter() {
+        return {
+          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          Q: { setValueAtTime() {} },
+          type: 'lowpass',
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createBuffer() {
+        return {
+          getChannelData: () => new Float32Array(100),
+        };
+      },
+    };
+
+    synth.ctx = mockAudioContext;
+    synth.limiter = mockAudioContext.createGain();
+
+    // Test Kick (36), Snare (38), Hi-Hat (42), Tom (45), Crash (49)
+    const pitches = [36, 38, 42, 45, 49];
+    for (const p of pitches) {
+      const handle = synth.triggerDrum(p, 90, 10);
+      assert.ok(handle, `drum pitch ${p} should return a voice controller`);
+      assert.strictEqual(typeof handle.stop, 'function');
+      handle.stop(10.1);
+    }
+  });
+
+  it('triggers vocal voice with LFO vibrato and disconnects cleanly in stopVoices', () => {
+    const synth = new StudioSynth();
+    let oscCount = 0;
+    const mockAudioContext = {
+      currentTime: 5,
+      sampleRate: 44100,
+      createOscillator() {
+        oscCount++;
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime() {},
+            linearRampToValueAtTime() {},
+            exponentialRampToValueAtTime() {},
+            cancelScheduledValues() {},
+            value: 0.2,
+          },
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createBiquadFilter() {
+        return {
+          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          Q: { setValueAtTime() {} },
+          type: 'lowpass',
+          connect() {},
+          disconnect() {},
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      },
+      createBuffer() {
+        return {
+          getChannelData: () => new Float32Array(100),
+        };
+      },
+    };
+
+    synth.ctx = mockAudioContext;
+    synth.limiter = mockAudioContext.createGain();
+
+    synth.startVoice('vocals_69_0.0', { pitch: 69, velocity: 85, track: 'vocals' });
+    const voice = synth.activeVoices.get('vocals_69_0.0');
+    assert.ok(voice, 'vocal active voice should exist');
+    assert.ok(voice.lfo, 'vocal voice must have vibrato LFO');
+    assert.ok(oscCount >= 2, 'vocal voice must have created both audio osc and vibrato LFO osc');
+
+    synth.stopVoices();
+    assert.strictEqual(synth.activeVoices.size, 0, 'stopVoices must clear all active voices');
   });
 });

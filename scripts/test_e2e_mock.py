@@ -539,7 +539,7 @@ def test_multitrack_pipeline(base_url: str, client: requests.Session, scratch_di
             return create_synthetic_drum_midi(out_dir / "drums.mid", note_count=8)
         elif model == "Vocal":
             return create_synthetic_vocal_midi(out_dir / "vocals.mid", note_count=6)
-        elif model == "Pop":
+        elif model in ("Piano", "Pop"):
             return create_synthetic_midi(out_dir / "keys.mid", note_count=12)
         return create_synthetic_midi(out_dir / f"{model.lower()}.mid", note_count=12)
 
@@ -631,7 +631,7 @@ def test_multitrack_empty_vocal_pipeline(base_url: str, client: requests.Session
             return create_synthetic_drum_midi(out_dir / "drums.mid", note_count=10)
         elif model == "Vocal":
             return create_empty_midi(out_dir / "vocals.mid")  # 0 notes
-        elif model == "Pop":
+        elif model in ("Piano", "Pop"):
             return create_synthetic_midi(out_dir / "keys.mid", note_count=14)
         return create_synthetic_midi(out_dir / f"{model.lower()}.mid", note_count=14)
 

@@ -22,6 +22,7 @@ from transcribe_job import (
     main,
     MAX_FILE_SIZE_BYTES,
     MAX_AUDIO_DURATION_SEC,
+    TRANSCRIPTION_TIMEOUT_SEC,
 )
 
 
@@ -389,7 +390,7 @@ def test_run_transcription_docker(tmp_path):
         assert "mctlab/omnizart:latest" in cmd
         assert "--model-path" in cmd
         assert "Piano" in cmd
-        assert timeout == 500
+        assert timeout == TRANSCRIPTION_TIMEOUT_SEC
         expected_mid.write_bytes(b"MThd dummy midi")
         mock_proc = MagicMock()
         mock_proc.stdout = "OK"
@@ -412,7 +413,7 @@ def test_run_transcription_cli_fallback(tmp_path):
         assert "omnizart" in cmd[0]
         assert "music" in cmd
         assert "transcribe" in cmd
-        assert timeout == 500
+        assert timeout == TRANSCRIPTION_TIMEOUT_SEC
         expected_mid.write_bytes(b"MThd dummy midi")
         mock_proc = MagicMock()
         mock_proc.stdout = "OK"
@@ -624,7 +625,7 @@ def test_pipeline_multitrack_success(tmp_path):
             return drum_mid
         elif model == "Vocal":
             return vocal_mid
-        elif model == "Pop":
+        elif model == "Piano":
             return music_mid
         raise ValueError(f"Unexpected model: {model}")
 
@@ -695,7 +696,7 @@ def test_pipeline_multitrack_without_zip_put_url(tmp_path):
             raise Exception("No drums in track")
         elif model == "Vocal":
             raise Exception("No vocals in track")
-        elif model == "Pop":
+        elif model == "Piano":
             return music_mid
         raise ValueError(f"Unexpected model: {model}")
 

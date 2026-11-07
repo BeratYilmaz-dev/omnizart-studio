@@ -278,7 +278,8 @@ export class PianoRoll {
       this.maxMidi = 84;
     }
 
-    const availW = (this.canvas.clientWidth || 800) - this.keyWidth;
+    const parent = this.canvas?.parentElement;
+    const availW = ((parent && parent.clientWidth > 0) ? parent.clientWidth : (this.canvas.clientWidth || 800)) - this.keyWidth;
     this.pixelsPerSecond =
       this.duration * 120 < availW ? Math.max(100, (availW - 40) / this.duration) : 140;
     this.scrollX = 0;
@@ -300,11 +301,12 @@ export class PianoRoll {
   resize() {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const parent = this.canvas?.parentElement;
-    const parentW = parent ? parent.clientWidth : 0;
+    const parentW = (parent && parent.clientWidth > 0) ? parent.clientWidth : 0;
     const rect = this.canvas.getBoundingClientRect
       ? this.canvas.getBoundingClientRect()
       : { width: 800, height: 460 };
-    this.width = rect.width || parentW || 800;
+    // Prioritize parent element's clientWidth when available to span full width of roll-viewport
+    this.width = parentW || rect.width || 800;
     const totalKeys = this.maxMidi - this.minMidi + 1;
     const reqH = this.rulerHeight + totalKeys * this.noteHeight;
     const containerHeight = Math.max(rect.height || 420, reqH);
@@ -314,14 +316,18 @@ export class PianoRoll {
     this.height = containerHeight;
 
     if (this.canvas.style) {
-      this.canvas.style.width = `${this.width}px`;
+      this.canvas.style.width = '100%';
       this.canvas.style.height = `${containerHeight}px`;
     }
 
-    if (this.ctx.resetTransform) {
-      this.ctx.resetTransform();
+    if (this.ctx.setTransform) {
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      if (this.ctx.resetTransform) {
+        this.ctx.resetTransform();
+      }
+      this.ctx.scale(dpr, dpr);
     }
-    this.ctx.scale(dpr, dpr);
     this.render();
   }
 

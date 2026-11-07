@@ -139,7 +139,7 @@ def process_transcription_request(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Dict[str, Any]:
     """
-    Execute 3 stems (Drum, Vocal, Pop) in parallel across dedicated GPU instances,
+    Execute 3 stems (Drum, Vocal, Piano) in parallel across dedicated GPU instances,
     merge them into a single Type 1 multi-track MIDI, and upload the stem archive.
     """
     global send_callback, download_audio, extract_midi_metrics, upload_midi, upload_zip
@@ -180,7 +180,7 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
         stem_specs = [
             ("drums", "Drum"),
             ("vocals", "Vocal"),
-            ("keys", "Pop"),
+            ("keys", "Piano"),
         ]
 
         if stem_runner is not None and hasattr(stem_runner, "spawn"):
@@ -207,9 +207,19 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
             results_map = {}
             completed_count = 0
             pending = dict(handles)
+            multitrack_start = time.time()
+            max_stem_duration = 720  # Matches transcribe_stem_gpu timeout
 
             while pending:
+                now = time.time()
                 for stem_key, call in list(pending.items()):
+                    if now - multitrack_start > max_stem_duration:
+                        print(f"Stem {stem_key} exceeded safety ceiling of {max_stem_duration}s", file=sys.stderr)
+                        results_map[stem_key] = None
+                        del pending[stem_key]
+                        completed_count += 1
+                        continue
+
                     try:
                         res = call.get(timeout=0)
                         results_map[stem_key] = res
@@ -226,12 +236,14 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
                             print(f"Non-fatal milestone callback error: {cb_err}", file=sys.stderr)
                     except (TimeoutError, ModalTimeoutError) as te:
                         err_text = str(te).lower()
-                        if "hit its timeout" in err_text or "timed out" in err_text or "execution" in err_text or "task" in err_text:
+                        # Only treat as fatal timeout if Modal explicitly reported timeout expiration
+                        if "hit its timeout" in err_text or "timed out after" in err_text:
                             print(f"Stem {stem_key} remote execution timed out: {te}", file=sys.stderr)
                             results_map[stem_key] = None
                             del pending[stem_key]
                             completed_count += 1
                         else:
+                            # Transient poll timeout (task is still executing) -> continue polling
                             pass
                     except Exception as e:
                         print(f"Stem {stem_key} failed: {e}", file=sys.stderr)
@@ -332,7 +344,35 @@ if modal is not None:
     # Lightweight web image for the HTTP webhook endpoint
     web_image = modal.Image.debian_slim().pip_install("fastapi[standard]")
 
-    # Omnizart GPU Image with worker scripts and dependencies
+    def _preload_yourmt3():
+        """Pre-download and cache YourMT3 model weights in the container image layer."""
+        from mt3_infer import load_model
+        load_model("yourmt3", device="cpu")
+
+    # High-speed YourMT3 GPU Image with PyTorch, CUDA 12, and pre-baked weights
+    yourmt3_image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("git", "git-lfs", "ffmpeg")
+        .pip_install(
+            "torch>=2.1.0",
+            "torchaudio",
+            "transformers>=4.35.0,<5.0.0",
+            "accelerate",
+            "mt3-infer",
+            "pretty_midi",
+            "mido",
+            "requests",
+            "fastapi[standard]",
+        )
+        .run_function(_preload_yourmt3)
+        .env({"PYTHONPATH": "/app:/root:$PYTHONPATH"})
+        .add_local_file(Path(__file__).parent / "transcribe_job.py", "/app/transcribe_job.py")
+        .add_local_file(Path(__file__).parent / "merge_stems.py", "/app/merge_stems.py")
+        .add_local_file(Path(__file__).parent / "transcribe_job.py", "/root/transcribe_job.py")
+        .add_local_file(Path(__file__).parent / "merge_stems.py", "/root/merge_stems.py")
+    )
+
+    # Omnizart GPU Image with legacy TensorFlow and worker scripts
     gpu_image = (
         modal.Image.from_registry("mctlab/omnizart:latest")
         .pip_install("fastapi[standard]", "pretty_midi", "mido", "requests")
@@ -343,6 +383,89 @@ if modal is not None:
         .add_local_file(Path(__file__).parent / "merge_stems.py", "/root/merge_stems.py")
     )
 
+    @app.cls(
+        image=yourmt3_image,
+        gpu=["L4", "T4"],
+        timeout=300,
+        scaledown_window=60,
+    )
+    class YourMT3GPUWorker:
+        """
+        High-Speed Single-Pass GPU Worker for MultiTrack Transcription.
+        Uses YourMT3 (PyTorch / T5) on Nvidia T4/L4 GPU instances (~12-15s).
+        """
+        @modal.method()
+        def transcribe_multitrack(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+            return process_transcription_request(payload)
+
+    @app.cls(
+        image=gpu_image,
+        gpu=["L4", "T4"],
+        timeout=720,
+        scaledown_window=60,
+    )
+    class OmnizartGPUWorker:
+        """
+        Persistent GPU Worker Class for Omnizart Studio.
+        Preloads TensorFlow & Omnizart models in-memory on container boot.
+        Scales to zero after 60s idle ($0.00 idle cost).
+        """
+        @modal.enter()
+        def setup(self):
+            """Preload TensorFlow and Omnizart model applications into GPU memory."""
+            try:
+                from omnizart.music.app import MusicTranscription
+                from omnizart.drum.app import DrumTranscription
+                from omnizart.vocal.app import VocalTranscription
+
+                self.music_app = MusicTranscription()
+                self.drum_app = DrumTranscription()
+                self.vocal_app = VocalTranscription()
+                self.loaded = True
+            except Exception as e:
+                print(f"Warning: Failed to preload Omnizart in memory: {e}", file=sys.stderr)
+                self.loaded = False
+
+        @modal.method()
+        def transcribe_stem(self, audio_bytes: bytes, audio_filename: str, stem_model: str) -> Optional[bytes]:
+            """Transcribe individual stem in-memory with automatic CLI subprocess fallback."""
+            stem_scratch = Path(f"/tmp/stem_{stem_model}_{os.getpid()}")
+            stem_scratch.mkdir(parents=True, exist_ok=True)
+            try:
+                audio_path = stem_scratch / audio_filename
+                audio_path.write_bytes(audio_bytes)
+
+                mid_path = None
+                if getattr(self, "loaded", False):
+                    try:
+                        if stem_model in ("Piano", "PianoV2"):
+                            mid_path = self.music_app.transcribe(str(audio_path), model_path=stem_model, output=str(stem_scratch))
+                        elif stem_model == "Drum":
+                            mid_path = self.drum_app.transcribe(str(audio_path), output=str(stem_scratch))
+                        elif stem_model == "Vocal":
+                            mid_path = self.vocal_app.transcribe(str(audio_path), output=str(stem_scratch))
+                    except Exception as in_mem_err:
+                        print(f"In-memory stem {stem_model} failed, falling back to subprocess: {in_mem_err}", file=sys.stderr)
+                        mid_path = None
+
+                if not mid_path or not Path(mid_path).exists():
+                    from transcribe_job import run_transcription
+                    mid_path = run_transcription(audio_path, stem_scratch, model=stem_model)
+
+                if mid_path and Path(mid_path).exists():
+                    return Path(mid_path).read_bytes()
+                return None
+            except Exception as e:
+                print(f"Stem {stem_model} transcription error: {e}", file=sys.stderr)
+                return None
+            finally:
+                shutil.rmtree(stem_scratch, ignore_errors=True)
+
+        @modal.method()
+        def transcribe_single(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+            """Transcribe single-instrument job (Piano, PianoV2, Drum, Vocal) on a dedicated GPU instance."""
+            return process_transcription_request(payload)
+
     @app.function(
         image=gpu_image,
         gpu=["L4", "T4"],
@@ -350,22 +473,9 @@ if modal is not None:
         scaledown_window=60,
     )
     def transcribe_stem_gpu(audio_bytes: bytes, audio_filename: str, stem_model: str) -> Optional[bytes]:
-        """Transcribe an individual stem (Drum, Vocal, Pop) on an isolated GPU instance."""
-        from transcribe_job import run_transcription
-        stem_scratch = Path(f"/tmp/stem_{stem_model}_{os.getpid()}")
-        stem_scratch.mkdir(parents=True, exist_ok=True)
-        try:
-            audio_path = stem_scratch / audio_filename
-            audio_path.write_bytes(audio_bytes)
-            mid_path = run_transcription(audio_path, stem_scratch, model=stem_model)
-            if mid_path and mid_path.exists():
-                return mid_path.read_bytes()
-            return None
-        except Exception as e:
-            print(f"Stem {stem_model} transcription error: {e}", file=sys.stderr)
-            return None
-        finally:
-            shutil.rmtree(stem_scratch, ignore_errors=True)
+        """Backward-compatible function wrapper for transcribe_stem."""
+        worker = OmnizartGPUWorker()
+        return worker.transcribe_stem(audio_bytes, audio_filename, stem_model)
 
     @app.function(
         image=gpu_image,
@@ -374,8 +484,9 @@ if modal is not None:
         scaledown_window=60,
     )
     def transcribe_single_gpu(payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Transcribe single-instrument jobs (Piano, PianoV2, Drum, Vocal) on a dedicated GPU instance."""
-        return process_transcription_request(payload)
+        """Backward-compatible function wrapper for transcribe_single."""
+        worker = OmnizartGPUWorker()
+        return worker.transcribe_single(payload)
 
     @app.function(
         image=gpu_image,
@@ -383,11 +494,23 @@ if modal is not None:
         scaledown_window=60,  # 60s warm window balances instant responses with cost efficiency
     )
     def run_gpu_job(payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Asynchronous execution task. Parallelizes MultiTrack stems across multiple GPU workers without locking a GPU."""
+        """Asynchronous execution task. Dispatches MultiTrack to YourMT3 with automatic Omnizart fallback."""
         model = payload.get("model", "Piano")
         if model == "MultiTrack":
-            return process_multitrack_parallel(payload, transcribe_stem_gpu)
-        return transcribe_single_gpu.remote(payload)
+            try:
+                mt3_worker = YourMT3GPUWorker()
+                if hasattr(mt3_worker.transcribe_multitrack, "remote"):
+                    return mt3_worker.transcribe_multitrack.remote(payload)
+                return mt3_worker.transcribe_multitrack(payload)
+            except Exception as exc:
+                print(f"YourMT3 GPU worker failed ({exc}), falling back to Omnizart GPU worker", file=sys.stderr)
+                worker = OmnizartGPUWorker()
+                return process_multitrack_parallel(payload, worker.transcribe_stem)
+
+        worker = OmnizartGPUWorker()
+        if hasattr(worker.transcribe_single, "remote"):
+            return worker.transcribe_single.remote(payload)
+        return worker.transcribe_single(payload)
 
     @app.function(image=web_image)
     @modal.fastapi_endpoint(method="POST")
@@ -418,3 +541,62 @@ if modal is not None:
             "job_id": str(job_id),
             "status": "dispatched",
         }
+else:
+    class YourMT3GPUWorker:
+        def transcribe_multitrack(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+            return process_transcription_request(payload)
+
+    class OmnizartGPUWorker:
+        def __init__(self):
+            self.loaded = False
+
+        def setup(self):
+            pass
+
+        def transcribe_stem(self, audio_bytes: bytes, audio_filename: str, stem_model: str) -> Optional[bytes]:
+            stem_scratch = Path(f"/tmp/stem_{stem_model}_{os.getpid()}")
+            stem_scratch.mkdir(parents=True, exist_ok=True)
+            try:
+                audio_path = stem_scratch / audio_filename
+                audio_path.write_bytes(audio_bytes)
+                mid_path = None
+                if getattr(self, "loaded", False):
+                    try:
+                        if stem_model in ("Piano", "PianoV2"):
+                            mid_path = self.music_app.transcribe(str(audio_path), model_path=stem_model, output=str(stem_scratch))
+                        elif stem_model == "Drum":
+                            mid_path = self.drum_app.transcribe(str(audio_path), output=str(stem_scratch))
+                        elif stem_model == "Vocal":
+                            mid_path = self.vocal_app.transcribe(str(audio_path), output=str(stem_scratch))
+                    except Exception:
+                        mid_path = None
+                if not mid_path or not Path(mid_path).exists():
+                    from transcribe_job import run_transcription
+                    mid_path = run_transcription(audio_path, stem_scratch, model=stem_model)
+                if mid_path and Path(mid_path).exists():
+                    return Path(mid_path).read_bytes()
+                return None
+            finally:
+                shutil.rmtree(stem_scratch, ignore_errors=True)
+
+        def transcribe_single(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+            return process_transcription_request(payload)
+
+    def run_gpu_job(payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Asynchronous execution task for offline test harnesses."""
+        model = payload.get("model", "Piano")
+        if model == "MultiTrack":
+            try:
+                mt3_worker = YourMT3GPUWorker()
+                if hasattr(mt3_worker.transcribe_multitrack, "remote"):
+                    return mt3_worker.transcribe_multitrack.remote(payload)
+                return mt3_worker.transcribe_multitrack(payload)
+            except Exception as exc:
+                print(f"YourMT3 GPU worker failed ({exc}), falling back to Omnizart GPU worker", file=sys.stderr)
+                worker = OmnizartGPUWorker()
+                return process_multitrack_parallel(payload, worker.transcribe_stem)
+
+        worker = OmnizartGPUWorker()
+        if hasattr(worker.transcribe_single, "remote"):
+            return worker.transcribe_single.remote(payload)
+        return worker.transcribe_single(payload)
