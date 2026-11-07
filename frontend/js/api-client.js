@@ -150,7 +150,8 @@ export async function createJob(params, fetchFn = fetch) {
     sizeBytes,
     durationSec,
     model = 'Piano',
-    turnstileToken = ''
+    turnstileToken = '',
+    preferredInstrument = 'piano'
   } = params;
 
   const res = await fetchFn(`${getApiBaseUrl()}/api/jobs`, {
@@ -161,7 +162,8 @@ export async function createJob(params, fetchFn = fetch) {
       sizeBytes,
       durationSec,
       model,
-      turnstileToken
+      turnstileToken,
+      preferredInstrument
     })
   });
 

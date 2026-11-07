@@ -19,6 +19,8 @@ export interface IJobRepository {
       midiStats?: MidiStats;
       multiTrackStats?: MultiTrackStats;
       trackMode?: 'single' | 'multitrack';
+      hasAudioStems?: boolean;
+      preferredInstrument?: string;
       durationSec?: number;
       downloadZipUrl?: string | null;
       stageMessage?: string;
@@ -50,6 +52,8 @@ interface RawJobRow {
   duration_sec: number;
   size_bytes: number;
   track_mode?: string | null;
+  has_audio_stems?: number | null;
+  preferred_instrument?: string | null;
   error_message: string | null;
   midi_stats_json: string | null;
   multi_track_stats_json?: string | null;
@@ -67,6 +71,8 @@ export class D1JobRepository implements IJobRepository {
 
   async create(job: JobRecord): Promise<void> {
     const trackMode = job.trackMode ?? (job.model === 'MultiTrack' ? 'multitrack' : 'single');
+    const hasAudioStems = job.hasAudioStems ? 1 : 0;
+    const preferredInstrument = job.preferredInstrument || 'piano';
     const sql = `
       INSERT INTO jobs (
         id,
@@ -76,12 +82,14 @@ export class D1JobRepository implements IJobRepository {
         duration_sec,
         size_bytes,
         track_mode,
+        has_audio_stems,
+        preferred_instrument,
         error_message,
         midi_stats_json,
         multi_track_stats_json,
         created_at,
         updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await this.db
@@ -94,6 +102,8 @@ export class D1JobRepository implements IJobRepository {
         job.durationSec,
         job.sizeBytes,
         trackMode,
+        hasAudioStems,
+        preferredInstrument,
         job.error ?? null,
         job.midiStats ? JSON.stringify(job.midiStats) : null,
         job.multiTrackStats ? JSON.stringify(job.multiTrackStats) : null,
@@ -113,6 +123,8 @@ export class D1JobRepository implements IJobRepository {
         duration_sec,
         size_bytes,
         track_mode,
+        has_audio_stems,
+        preferred_instrument,
         error_message,
         midi_stats_json,
         multi_track_stats_json,
@@ -167,6 +179,8 @@ export class D1JobRepository implements IJobRepository {
       durationSec: row.duration_sec,
       sizeBytes: row.size_bytes,
       trackMode,
+      hasAudioStems: Boolean(row.has_audio_stems),
+      preferredInstrument: row.preferred_instrument || undefined,
       error: row.error_message ?? undefined,
       midiStats: parsedMidiStats,
       multiTrackStats: parsedMultiTrackStats,
@@ -185,6 +199,8 @@ export class D1JobRepository implements IJobRepository {
       midiStats?: MidiStats;
       multiTrackStats?: MultiTrackStats;
       trackMode?: 'single' | 'multitrack';
+      hasAudioStems?: boolean;
+      preferredInstrument?: string;
       durationSec?: number;
       downloadZipUrl?: string | null;
       stageMessage?: string;
@@ -223,6 +239,16 @@ export class D1JobRepository implements IJobRepository {
     if (updates?.trackMode !== undefined) {
       setClauses.push('track_mode = ?');
       bindings.push(updates.trackMode);
+    }
+
+    if (updates?.hasAudioStems !== undefined) {
+      setClauses.push('has_audio_stems = ?');
+      bindings.push(updates.hasAudioStems ? 1 : 0);
+    }
+
+    if (updates?.preferredInstrument !== undefined) {
+      setClauses.push('preferred_instrument = ?');
+      bindings.push(updates.preferredInstrument);
     }
 
     if (updates?.durationSec !== undefined) {
@@ -276,6 +302,8 @@ export class InMemoryJobRepository implements IJobRepository {
     this.jobs.set(job.id, {
       ...job,
       trackMode,
+      hasAudioStems: Boolean(job.hasAudioStems),
+      preferredInstrument: job.preferredInstrument || 'piano',
       midiStats: job.midiStats ? { ...job.midiStats } : undefined,
       multiTrackStats: job.multiTrackStats ? JSON.parse(JSON.stringify(job.multiTrackStats)) : undefined,
     });
@@ -287,6 +315,8 @@ export class InMemoryJobRepository implements IJobRepository {
     return {
       ...job,
       trackMode: job.trackMode ?? (job.model === 'MultiTrack' ? 'multitrack' : 'single'),
+      hasAudioStems: Boolean(job.hasAudioStems),
+      preferredInstrument: job.preferredInstrument || 'piano',
       midiStats: job.midiStats ? { ...job.midiStats } : undefined,
       multiTrackStats: job.multiTrackStats ? JSON.parse(JSON.stringify(job.multiTrackStats)) : undefined,
     };
@@ -300,8 +330,12 @@ export class InMemoryJobRepository implements IJobRepository {
       midiStats?: MidiStats;
       multiTrackStats?: MultiTrackStats;
       trackMode?: 'single' | 'multitrack';
+      hasAudioStems?: boolean;
+      preferredInstrument?: string;
       durationSec?: number;
       downloadZipUrl?: string | null;
+      stageMessage?: string;
+      progressPercent?: number;
     }
   ): Promise<void> {
     const job = this.jobs.get(id);
@@ -324,6 +358,14 @@ export class InMemoryJobRepository implements IJobRepository {
 
     if (updates?.trackMode !== undefined) {
       job.trackMode = updates.trackMode;
+    }
+
+    if (updates?.hasAudioStems !== undefined) {
+      job.hasAudioStems = Boolean(updates.hasAudioStems);
+    }
+
+    if (updates?.preferredInstrument !== undefined) {
+      job.preferredInstrument = updates.preferredInstrument;
     }
 
     if (updates?.durationSec !== undefined) {

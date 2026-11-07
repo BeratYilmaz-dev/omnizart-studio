@@ -2,7 +2,8 @@ import {
   MAX_AUDIO_DURATION_SEC,
   MAX_FILE_SIZE_BYTES,
   ALLOWED_MODELS,
-  ALLOWED_CALLBACK_STATUSES
+  ALLOWED_CALLBACK_STATUSES,
+  ALLOWED_INSTRUMENTS
 } from './types.ts';
 import type { ValidationResult } from './types.ts';
 
@@ -11,7 +12,8 @@ export {
   MAX_FILE_SIZE_BYTES,
   ALLOWED_MODELS,
   ALLOWED_JOB_STATUSES,
-  ALLOWED_CALLBACK_STATUSES
+  ALLOWED_CALLBACK_STATUSES,
+  ALLOWED_INSTRUMENTS
 } from './types.ts';
 
 /**
@@ -64,6 +66,18 @@ export function validateCreateJobRequest(req: unknown): ValidationResult {
 
   if (typeof r.turnstileToken !== 'string' || r.turnstileToken.trim() === '') {
     return { valid: false, error: 'Field "turnstileToken" is required for bot verification' };
+  }
+
+  if (r.preferredInstrument !== undefined) {
+    if (
+      typeof r.preferredInstrument !== 'string' ||
+      !(ALLOWED_INSTRUMENTS as readonly string[]).includes(r.preferredInstrument)
+    ) {
+      return {
+        valid: false,
+        error: `Invalid preferredInstrument "${String(r.preferredInstrument)}". Allowed instruments: ${ALLOWED_INSTRUMENTS.join(', ')}`
+      };
+    }
   }
 
   return { valid: true };
@@ -128,6 +142,10 @@ export function validateCallbackPayload(payload: unknown): ValidationResult {
 
   if (p.error !== undefined && typeof p.error !== 'string') {
     return { valid: false, error: 'Field "error" must be a string if provided' };
+  }
+
+  if (p.hasAudioStems !== undefined && typeof p.hasAudioStems !== 'boolean') {
+    return { valid: false, error: 'Field "hasAudioStems" must be a boolean if provided' };
   }
 
   if (p.midiStats !== undefined) {

@@ -135,9 +135,9 @@
                   <span class="mode-icon"><i class="fa-solid fa-layer-group"></i></span>
                   <span class="mode-name" data-i18n="modeMulti">Full Multi-Track Band</span>
                 </div>
-                <span class="mode-time-badge" data-i18n="modeMultiBadge">~5–6 min</span>
+                <span class="mode-time-badge" data-i18n="modeMultiBadge">~15–20s</span>
               </div>
-              <p class="mode-card-desc" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys into a 3-track arrangement</p>
+              <p class="mode-card-desc" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys with high-speed YourMT3 AI (~15–20s)</p>
             </button>
           </div>
 
@@ -169,7 +169,30 @@
             <!-- MultiTrack Info Helper Line (visible when Full Multi-Track Band is selected) -->
             <div id="multiTrackHelper" class="multitrack-helper-line" style="display: none;">
               <span class="multitrack-accent-dot"></span>
-              <span class="multitrack-helper-text" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys into a 3-track arrangement</span>
+              <span class="multitrack-helper-text" data-i18n="modeMultiDesc">Extracts Drums, Vocals, and Keys with high-speed YourMT3 AI (~15–20s)</span>
+            </div>
+
+            <!-- Upfront Arrangement Instrument Selector Deck -->
+            <div id="arrangementInstrumentDeck" class="model-picker">
+              <span class="picker-label" data-i18n="arrangementInstrumentLabel">Arrangement Timbre:</span>
+              <div class="segmented-pills" id="instrumentPills" role="radiogroup" aria-label="Arrangement Instrument">
+                <button type="button" class="model-pill-btn active" data-instrument="piano" title="Acoustic Grand Piano">
+                  <span class="pill-glyph">🎹</span>
+                  <span class="pill-name" data-i18n="instrument_piano_grand">Grand Piano</span>
+                </button>
+                <button type="button" class="model-pill-btn" data-instrument="guitar" title="Acoustic Guitar">
+                  <span class="pill-glyph">🎸</span>
+                  <span class="pill-name" data-i18n="instrument_guitar_acoustic">Acoustic Guitar</span>
+                </button>
+                <button type="button" class="model-pill-btn" data-instrument="violin" title="Violin &amp; Strings">
+                  <span class="pill-glyph">🎻</span>
+                  <span class="pill-name" data-i18n="instrument_violin_strings">Violin</span>
+                </button>
+                <button type="button" class="model-pill-btn" data-instrument="electric_piano" title="Electric Piano / Rhodes">
+                  <span class="pill-glyph">⚡</span>
+                  <span class="pill-name" data-i18n="instrument_electric_piano">Electric Piano</span>
+                </button>
+              </div>
             </div>
 
             <button id="btnTranscribe" class="btn-primary-pill" disabled>
@@ -259,6 +282,18 @@
               <i class="fa-solid fa-backward-step"></i>
             </button>
             <div class="timecode" id="timeDisplay">00:00.00 / 00:00.00</div>
+          </div>
+
+          <!-- Hybrid Playback Engine Status & Reset Stems -->
+          <div class="transport-cluster playback-engine-cluster">
+            <span id="playbackModeBadge" class="badge badge-studio" title="Active Playback Source">
+              <i class="fa-solid fa-compact-disc"></i>
+              <span id="playbackModeBadgeText" data-i18n="badge_studio_stems">Studio Stems</span>
+            </span>
+            <button type="button" class="transport-btn-sub" id="btnResetStems" title="Revert edits to original studio stems" data-i18n-title="tip_reset_stems" style="display: none;">
+              <i class="fa-solid fa-rotate-left"></i>
+              <span class="btn-txt-sm" data-i18n="btn_reset_stems">Reset to Stems</span>
+            </button>
           </div>
 
           <!-- Live BPM & Tap & Metronome in Transport Bar -->
@@ -378,6 +413,12 @@
               <span class="track-badge" id="badgeKeysCount">0 notes</span>
             </div>
             <div class="mixer-controls">
+              <select id="keysInstrumentSelect" class="select-input select-instrument-inline" title="Change Keys Timbre">
+                <option value="piano" data-i18n="instrument_piano_grand">Grand Piano</option>
+                <option value="guitar" data-i18n="instrument_guitar_acoustic">Acoustic Guitar</option>
+                <option value="violin" data-i18n="instrument_violin_strings">Violin</option>
+                <option value="electric_piano" data-i18n="instrument_electric_piano">Electric Piano</option>
+              </select>
               <button type="button" class="btn-mixer-toggle btn-mute" data-track="keys" title="Mute track" data-i18n-title="tooltipMute">M</button>
               <button type="button" class="btn-mixer-toggle btn-solo" data-track="keys" title="Solo track" data-i18n-title="tooltipSolo">S</button>
             </div>
@@ -493,6 +534,10 @@
 
   <!-- Studio Toast Notification Container -->
   <div class="studio-toast" id="studioToast"></div>
+
+  <!-- SoundFonts: Alexander Holm Salamander Grand Piano & Acoustic Drums (Pre-loaded / Fallback) -->
+  <script src="assets/soundfonts/acoustic_grand_piano-mp3.js" defer></script>
+  <script src="assets/soundfonts/drums-mp3.js" defer></script>
 
   <!-- Master JavaScript Application -->
   <script type="module" src="js/app.js"></script>

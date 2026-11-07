@@ -8,6 +8,7 @@
  */
 
 import { isTrackAudible } from './api-client.js';
+import { SoundFontEngine } from './soundfont-engine.js';
 
 /**
  * Standard General MIDI Percussion pitch mapping to DrumMachine element names
@@ -49,7 +50,9 @@ export class StudioSynth {
     this.ctx = null;
     this.masterGain = null;
     this.limiter = null;
-    this.preset = 'piano'; // 'piano' | 'synth' | 'bell' | 'organ'
+    this.engineMode = 'soundfont'; // 'soundfont' | 'procedural'
+    this.soundFontEngine = null;
+    this.preset = 'piano'; // 'piano' | 'synth' | 'bell' | 'organ' | 'guitar' | 'violin'
     this.volume = 0.8;
     this.isMuted = false;
 
@@ -110,7 +113,7 @@ export class StudioSynth {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
+        this.ctx = new AudioCtx({ latencyHint: 'interactive' });
 
         // Master Limiter / Dynamics Compressor prevents digital clipping
         this.limiter = this.ctx.createDynamicsCompressor();
@@ -128,6 +131,18 @@ export class StudioSynth {
       }
     }
 
+    if (this.ctx && !this.soundFontEngine) {
+      try {
+        this.soundFontEngine = new SoundFontEngine(this.ctx, this.limiter || this.masterGain || this.ctx.destination);
+        if (this.trackState) {
+          this.soundFontEngine.setTrackState(this.trackState);
+        }
+        this.soundFontEngine.setMasterVolume(this.isMuted ? 0 : 1.0);
+      } catch (_) {}
+    } else if (this.soundFontEngine) {
+      this.soundFontEngine.autoLoadGlobalSoundfonts();
+    }
+
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
@@ -139,6 +154,9 @@ export class StudioSynth {
 
   setVolume(val) {
     this.volume = Math.max(0, Math.min(1, val));
+    if (this.soundFontEngine) {
+      this.soundFontEngine.setMasterVolume(this.isMuted ? 0 : 1.0);
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.linearRampToValueAtTime(
         this.isMuted ? 0 : this.volume,
@@ -156,6 +174,12 @@ export class StudioSynth {
     this.setVolume(this.volume);
   }
 
+  setSustainPedal(isDown) {
+    if (this.soundFontEngine && typeof this.soundFontEngine.setSustainPedal === 'function') {
+      this.soundFontEngine.setSustainPedal(isDown);
+    }
+  }
+
   /**
    * Update active mute/solo state for tracks.
    * Silences active voices belonging to newly muted tracks immediately.
@@ -163,6 +187,9 @@ export class StudioSynth {
    */
   setTrackState(state) {
     this.trackState = state || { muted: {}, soloed: {} };
+    if (this.soundFontEngine) {
+      this.soundFontEngine.setTrackState(this.trackState);
+    }
     // Immediately stop any currently playing voice from a silenced track
     for (const [id, voice] of this.activeVoices.entries()) {
       if (voice.note && !this.isNoteAudible(voice.note)) {
@@ -193,6 +220,9 @@ export class StudioSynth {
    */
   triggerDrum(pitch, velocity = 80, now = null) {
     if (!this.ctx) return null;
+    if (this.engineMode === 'soundfont' && this.soundFontEngine) {
+      return this.soundFontEngine.triggerSampleDrum(pitch, velocity, now);
+    }
     const time = now !== null ? now : this.ctx.currentTime;
     const velRatio = Math.min(1.0, Math.max(0.1, (velocity || 80) / 127));
 
@@ -380,6 +410,18 @@ export class StudioSynth {
     this.init();
     if (!this.ctx) return;
     if (this.trackState && !this.isTrackAudible(track)) return;
+
+    if (this.engineMode === 'soundfont' && this.soundFontEngine) {
+      if (track === 'drums') {
+        return this.soundFontEngine.triggerSampleDrum(pitch, velocity);
+      }
+      let inst = 'acoustic_grand_piano';
+      if (track === 'vocals') inst = 'choir_aahs';
+      else if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
+      else if (this.preset === 'violin') inst = 'violin';
+      else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      return this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, inst, track);
+    }
 
     const now = this.ctx.currentTime;
     const velRatio = Math.min(1.0, (velocity || 80) / 127);
@@ -741,6 +783,30 @@ export class StudioSynth {
     const track = note.track || (note.channel === 9 ? 'drums' : (note.channel === 1 ? 'vocals' : 'keys'));
     if (!this.isTrackAudible(track)) return;
 
+    if (this.engineMode === 'soundfont' && this.soundFontEngine) {
+      if (track === 'drums') {
+        // Sampled drum hits are natural one-shots with full ring-out;
+        // do not register in activeVoices so note.end does not prematurely truncate cymbal decays.
+        this.soundFontEngine.triggerSampleDrum(note.pitch, note.velocity);
+        return;
+      }
+      let inst = 'acoustic_grand_piano';
+      if (track === 'vocals') inst = 'choir_aahs';
+      else if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
+      else if (this.preset === 'violin') inst = 'violin';
+      else if (this.preset === 'electric_piano') inst = 'electric_piano';
+      const dur = (note.end && note.start) ? Math.max(0.1, note.end - note.start) : 0.4;
+      const voiceHandle = this.soundFontEngine.triggerSampleNote(note.pitch, note.velocity, dur, inst, track);
+      if (voiceHandle) {
+        this.activeVoices.set(noteId, {
+          note,
+          isSoundFont: true,
+          stop: (sTime) => voiceHandle.stop(sTime)
+        });
+      }
+      return;
+    }
+
     const now = this.ctx ? this.ctx.currentTime : 0;
     const velRatio = Math.min(1.0, ((note.velocity || 80) / 127));
 
@@ -1014,6 +1080,13 @@ export class StudioSynth {
 
   stopVoice(noteId, voice) {
     if (!voice) return;
+    if (voice.isSoundFont) {
+      if (typeof voice.stop === 'function') {
+        try { voice.stop(); } catch (_) {}
+      }
+      this.activeVoices.delete(noteId);
+      return;
+    }
     if (voice.isDrum) {
       if (voice.drumVoice && typeof voice.drumVoice.stop === 'function') {
         try { voice.drumVoice.stop(this.ctx.currentTime); } catch (_) {}
@@ -1169,6 +1242,508 @@ export class StudioSynth {
   }
 }
 
+/**
+ * AudioStemPlayer — Synchronized Multi-Track Web Audio Engine
+ * Plays back high-fidelity SoundFont stems (keys, drums, vocals) rendered on worker.
+ * Features:
+ * - Sub-millisecond synchronicity via Web Audio AudioBufferSourceNode
+ * - Smooth 5ms click-free Mute/Solo gain transitions
+ * - Seamless seeking and hardware-clock-locked transport
+ */
+export class AudioStemPlayer {
+  constructor(audioContext = null) {
+    if (audioContext) {
+      this.ctx = audioContext;
+    } else if (typeof window !== 'undefined') {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        this.ctx = new AudioContextClass();
+      }
+    }
+
+    this.masterGain = null;
+    this.limiter = null;
+    this.trackGains = {
+      keys: null,
+      drums: null,
+      vocals: null,
+    };
+
+    this.trackMute = {
+      keys: false,
+      drums: false,
+      vocals: false,
+    };
+    this.trackSolo = {
+      keys: false,
+      drums: false,
+      vocals: false,
+    };
+
+    this.buffers = {
+      keys: null,
+      drums: null,
+      vocals: null,
+    };
+    this.sources = {
+      keys: null,
+      drums: null,
+      vocals: null,
+    };
+
+    this.isPlaying = false;
+    this.startTime = 0;
+    this.pauseOffset = 0;
+    this.duration = 0;
+
+    this.volume = 1.0;
+    this.isMuted = false;
+    this.animationFrame = null;
+    this.onProgressCallback = null;
+    this.onEndedCallback = null;
+
+    if (this.ctx) {
+      this._initAudioGraph();
+    }
+  }
+
+  _initAudioGraph() {
+    if (!this.ctx) return;
+
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.isMuted ? 0 : this.volume;
+
+    this.limiter = this.ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -3;
+    this.limiter.knee.value = 12;
+    this.limiter.ratio.value = 6;
+    this.limiter.attack.value = 0.003;
+    this.limiter.release.value = 0.25;
+
+    this.masterGain.connect(this.limiter);
+    this.limiter.connect(this.ctx.destination);
+
+    for (const track of ['keys', 'drums', 'vocals']) {
+      const g = this.ctx.createGain();
+      g.gain.value = 1.0;
+      g.connect(this.masterGain);
+      this.trackGains[track] = g;
+    }
+  }
+
+  isLoaded() {
+    return Object.values(this.buffers).some((buf) => buf !== null);
+  }
+
+  isStemLoaded(track) {
+    return Boolean(this.buffers[track]);
+  }
+
+  async loadStems(stemUrls = {}) {
+    if (!this.ctx && typeof window !== 'undefined') {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        this.ctx = new AudioContextClass();
+        this._initAudioGraph();
+      }
+    }
+    if (!this.ctx) return false;
+
+    const tracks = ['keys', 'drums', 'vocals'];
+    const loadPromises = tracks.map(async (track) => {
+      const url = stemUrls[track];
+      if (!url) {
+        this.buffers[track] = null;
+        return null;
+      }
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const ab = await resp.arrayBuffer();
+        const buffer = await this.ctx.decodeAudioData(ab);
+        this.buffers[track] = buffer;
+        return buffer;
+      } catch (err) {
+        console.warn(`[AudioStemPlayer] Failed to load ${track} stem:`, err);
+        this.buffers[track] = null;
+        return null;
+      }
+    });
+
+    await Promise.all(loadPromises);
+
+    let maxDuration = 0;
+    for (const b of Object.values(this.buffers)) {
+      if (b && b.duration > maxDuration) {
+        maxDuration = b.duration;
+      }
+    }
+    this.duration = maxDuration;
+    return this.isLoaded();
+  }
+
+  play(startOffset = 0, onProgress = null, onEnded = null) {
+    if (!this.ctx || !this.isLoaded()) return;
+
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    this._stopSources();
+
+    const offset = Math.max(0, Math.min(this.duration, startOffset));
+    this.pauseOffset = offset;
+    this.startTime = this.ctx.currentTime - offset;
+    this.isPlaying = true;
+    if (onProgress) this.onProgressCallback = onProgress;
+    if (onEnded) this.onEndedCallback = onEnded;
+
+    const tracks = ['keys', 'drums', 'vocals'];
+    let primarySource = null;
+
+    for (const track of tracks) {
+      const buffer = this.buffers[track];
+      if (!buffer) continue;
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.trackGains[track]);
+      src.start(this.ctx.currentTime, offset);
+      this.sources[track] = src;
+      if (!primarySource) primarySource = src;
+    }
+
+    if (primarySource) {
+      primarySource.onended = () => {
+        if (!this.isPlaying) return;
+        const now = this.ctx.currentTime;
+        if (now - this.startTime >= this.duration - 0.1) {
+          this.stop();
+          if (this.onEndedCallback) {
+            this.onEndedCallback();
+          }
+        }
+      };
+    }
+
+    this._startProgressLoop();
+  }
+
+  _stopSources() {
+    for (const track of ['keys', 'drums', 'vocals']) {
+      const src = this.sources[track];
+      if (src) {
+        try {
+          src.onended = null;
+          src.stop();
+        } catch (_) {}
+        this.sources[track] = null;
+      }
+    }
+  }
+
+  _startProgressLoop() {
+    if (this.animationFrame) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this.animationFrame);
+      } else {
+        clearInterval(this.animationFrame);
+      }
+      this.animationFrame = null;
+    }
+
+    const step = () => {
+      if (!this.isPlaying || !this.ctx) return;
+      const current = Math.max(0, this.ctx.currentTime - this.startTime);
+      if (this.onProgressCallback) {
+        this.onProgressCallback(current);
+      }
+      if (current >= this.duration) {
+        this.stop();
+        if (this.onEndedCallback) this.onEndedCallback();
+        return;
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        this.animationFrame = requestAnimationFrame(step);
+      }
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      this.animationFrame = requestAnimationFrame(step);
+    }
+  }
+
+  pause() {
+    if (!this.isPlaying) return;
+    if (this.ctx) {
+      this.pauseOffset = Math.max(0, this.ctx.currentTime - this.startTime);
+    }
+    this._stopSources();
+    this.isPlaying = false;
+    if (this.animationFrame) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this.animationFrame);
+      } else {
+        clearInterval(this.animationFrame);
+      }
+      this.animationFrame = null;
+    }
+  }
+
+  stop() {
+    this._stopSources();
+    this.isPlaying = false;
+    this.pauseOffset = 0;
+    if (this.animationFrame) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this.animationFrame);
+      } else {
+        clearInterval(this.animationFrame);
+      }
+      this.animationFrame = null;
+    }
+  }
+
+  seek(timeSec) {
+    const clamped = Math.max(0, Math.min(this.duration, timeSec));
+    if (this.isPlaying) {
+      this.play(clamped, this.onProgressCallback, this.onEndedCallback);
+    } else {
+      this.pauseOffset = clamped;
+    }
+  }
+
+  getCurrentTime() {
+    if (!this.isPlaying || !this.ctx) return this.pauseOffset;
+    return Math.max(0, this.ctx.currentTime - this.startTime);
+  }
+
+  setTrackMute(track, isMuted) {
+    if (this.trackMute[track] !== undefined) {
+      this.trackMute[track] = Boolean(isMuted);
+      this._updateTrackGains();
+    }
+  }
+
+  setTrackSolo(track, isSoloed) {
+    if (this.trackSolo[track] !== undefined) {
+      this.trackSolo[track] = Boolean(isSoloed);
+      this._updateTrackGains();
+    }
+  }
+
+  setVolume(val) {
+    this.volume = Math.max(0, Math.min(1, Number(val) || 0));
+    if (this.masterGain && this.ctx) {
+      const target = this.isMuted ? 0 : this.volume;
+      if (this.masterGain.gain.setTargetAtTime) {
+        this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.005);
+      } else {
+        this.masterGain.gain.value = target;
+      }
+    }
+  }
+
+  setMuted(muted) {
+    this.isMuted = Boolean(muted);
+    this.setVolume(this.volume);
+  }
+
+  _updateTrackGains() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const track of ['keys', 'drums', 'vocals']) {
+      const gNode = this.trackGains[track];
+      if (!gNode) continue;
+      const audible = isTrackAudible(track, {
+        muted: this.trackMute,
+        soloed: this.trackSolo,
+      });
+      const targetVal = audible ? 1.0 : 0.0;
+      if (gNode.gain && gNode.gain.setTargetAtTime) {
+        gNode.gain.setTargetAtTime(targetVal, now, 0.005);
+      } else if (gNode.gain) {
+        gNode.gain.value = targetVal;
+      }
+    }
+  }
+}
+
+/**
+ * AuditionSynth — Instant Single-Note Preview Player
+ * Models piano, guitar, violin, and synth timbres for piano roll interaction.
+ */
+export class AuditionSynth {
+  constructor(audioContext = null) {
+    if (audioContext) {
+      this.ctx = audioContext;
+    } else if (typeof window !== 'undefined') {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        this.ctx = new AudioContextClass({ latencyHint: 'interactive' });
+      }
+    }
+    this.masterGain = null;
+    this.soundFontEngine = null;
+    if (this.ctx) {
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.5;
+      this.masterGain.connect(this.ctx.destination);
+      try {
+        this.soundFontEngine = new SoundFontEngine(this.ctx, this.masterGain);
+      } catch (_) {}
+    }
+  }
+
+  setSustainPedal(isDown) {
+    if (this.soundFontEngine && typeof this.soundFontEngine.setSustainPedal === 'function') {
+      this.soundFontEngine.setSustainPedal(isDown);
+    }
+  }
+
+  midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  triggerAttackRelease(pitch = 60, velocity = 80, duration = 0.4, instrument = 'piano') {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    if (!this.soundFontEngine && this.ctx) {
+      try {
+        this.soundFontEngine = new SoundFontEngine(this.ctx, this.masterGain || this.ctx.destination);
+      } catch (_) {}
+    }
+
+    if (this.soundFontEngine) {
+      const instLower = (instrument || 'piano').toLowerCase();
+      let sfInst = 'acoustic_grand_piano';
+      if (instLower === 'violin') sfInst = 'violin';
+      else if (instLower === 'guitar') sfInst = 'acoustic_guitar_nylon';
+      else if (instLower === 'vocals' || instLower === 'choir') sfInst = 'choir_aahs';
+      else if (instLower === 'electric_piano') sfInst = 'electric_piano';
+
+      const voice = this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, sfInst, 'keys');
+      if (voice) return voice;
+    }
+
+    const now = this.ctx.currentTime;
+    const f0 = this.midiToFreq(pitch);
+    const velNorm = Math.max(0.1, Math.min(1.0, velocity / 127));
+
+    const noteGain = this.ctx.createGain();
+    if (noteGain.gain && noteGain.gain.setValueAtTime) {
+      noteGain.gain.setValueAtTime(0, now);
+    } else if (noteGain.gain) {
+      noteGain.gain.value = 0;
+    }
+    noteGain.connect(this.masterGain || this.ctx.destination);
+
+    const inst = (instrument || 'piano').toLowerCase();
+
+    if (inst === 'violin') {
+      // Sawtooth with slow attack and warm filter
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      if (osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(f0, now);
+      else osc.frequency.value = f0;
+
+      const filter = this.ctx.createBiquadFilter ? this.ctx.createBiquadFilter() : null;
+      if (filter) {
+        filter.type = 'lowpass';
+        const cutoff = Math.min(10000, f0 * 4);
+        if (filter.frequency.setValueAtTime) filter.frequency.setValueAtTime(cutoff, now);
+        else filter.frequency.value = cutoff;
+        osc.connect(filter);
+        filter.connect(noteGain);
+      } else {
+        osc.connect(noteGain);
+      }
+
+      if (noteGain.gain && noteGain.gain.linearRampToValueAtTime) {
+        noteGain.gain.linearRampToValueAtTime(0.3 * velNorm, now + 0.05);
+        if (noteGain.gain.setTargetAtTime) {
+          noteGain.gain.setTargetAtTime(0, now + duration, 0.08);
+        } else {
+          noteGain.gain.linearRampToValueAtTime(0, now + duration + 0.1);
+        }
+      }
+
+      osc.start(now);
+      osc.stop(now + duration + 0.3);
+    } else if (inst === 'guitar') {
+      // Plucked triangle with envelope decay
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      if (osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(f0, now);
+      else osc.frequency.value = f0;
+
+      const filter = this.ctx.createBiquadFilter ? this.ctx.createBiquadFilter() : null;
+      if (filter) {
+        filter.type = 'lowpass';
+        const cutoff = Math.min(8000, f0 * 6);
+        if (filter.frequency.setValueAtTime) filter.frequency.setValueAtTime(cutoff, now);
+        else filter.frequency.value = cutoff;
+        if (filter.frequency.exponentialRampToValueAtTime) {
+          filter.frequency.exponentialRampToValueAtTime(Math.max(200, f0 * 1.5), now + duration);
+        }
+        osc.connect(filter);
+        filter.connect(noteGain);
+      } else {
+        osc.connect(noteGain);
+      }
+
+      if (noteGain.gain && noteGain.gain.linearRampToValueAtTime) {
+        noteGain.gain.linearRampToValueAtTime(0.4 * velNorm, now + 0.005);
+        if (noteGain.gain.setTargetAtTime) {
+          noteGain.gain.setTargetAtTime(0, now + 0.02, 0.15);
+        } else {
+          noteGain.gain.linearRampToValueAtTime(0, now + duration);
+        }
+      }
+
+      osc.start(now);
+      osc.stop(now + duration + 0.2);
+    } else {
+      // Grand Piano: fundamental sine + harmonic overtone
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      if (osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(f0, now);
+      else osc.frequency.value = f0;
+
+      const oscHarmonic = this.ctx.createOscillator();
+      oscHarmonic.type = 'triangle';
+      if (oscHarmonic.frequency.setValueAtTime) oscHarmonic.frequency.setValueAtTime(f0 * 2, now);
+      else oscHarmonic.frequency.value = f0 * 2;
+
+      const harmGain = this.ctx.createGain();
+      harmGain.gain.value = 0.25 * velNorm;
+
+      osc.connect(noteGain);
+      oscHarmonic.connect(harmGain);
+      harmGain.connect(noteGain);
+
+      if (noteGain.gain && noteGain.gain.linearRampToValueAtTime) {
+        noteGain.gain.linearRampToValueAtTime(0.4 * velNorm, now + 0.003);
+        if (noteGain.gain.setTargetAtTime) {
+          noteGain.gain.setTargetAtTime(0, now + 0.01, 0.25);
+        } else {
+          noteGain.gain.linearRampToValueAtTime(0, now + duration);
+        }
+      }
+
+      osc.start(now);
+      oscHarmonic.start(now);
+      osc.stop(now + duration + 0.3);
+      oscHarmonic.stop(now + duration + 0.3);
+    }
+  }
+}
+
 if (typeof window !== 'undefined') {
   window.StudioSynth = StudioSynth;
+  window.AudioStemPlayer = AudioStemPlayer;
+  window.AuditionSynth = AuditionSynth;
 }

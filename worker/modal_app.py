@@ -26,7 +26,10 @@ try:
         extract_midi_metrics,
         upload_midi,
         upload_zip,
+        upload_sheet_pdf,
+        upload_musicxml,
         ALLOWED_MODELS,
+        ALLOWED_FORMATS,
     )
 except ImportError:
     try:
@@ -38,7 +41,10 @@ except ImportError:
             extract_midi_metrics,
             upload_midi,
             upload_zip,
+            upload_sheet_pdf,
+            upload_musicxml,
             ALLOWED_MODELS,
+            ALLOWED_FORMATS,
         )
     except ImportError:
         # Web endpoint container runs on debian-slim and does not need the full transcription worker
@@ -49,7 +55,10 @@ except ImportError:
         extract_midi_metrics = None  # type: ignore
         upload_midi = None  # type: ignore
         upload_zip = None  # type: ignore
+        upload_sheet_pdf = None  # type: ignore
+        upload_musicxml = None  # type: ignore
         ALLOWED_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "MultiTrack")
+        ALLOWED_FORMATS = ("midi", "sheets", "all")
 
 try:
     import modal
@@ -93,23 +102,38 @@ def process_transcription_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     audio_url = payload["audio_url"]
     midi_put_url = payload["midi_put_url"]
     zip_put_url = payload.get("zip_put_url")
+    stem_put_urls = payload.get("stemPutUrls") or payload.get("stem_put_urls")
+    preferred_instrument = payload.get("preferredInstrument") or payload.get("preferred_instrument", "piano")
     callback_url = payload["callback_url"]
     callback_token = payload["callback_token"]
     model = payload.get("model", "Piano")
+    output_format = payload.get("format")
+    pdf_put_url = payload.get("pdf_put_url") or payload.get("pdfPutUrl")
+    musicxml_put_url = payload.get("musicxml_put_url") or payload.get("musicxmlPutUrl")
 
     scratch_dir = f"/tmp/scratch/{job_id}"
 
     try:
-        run_pipeline(
-            job_id=job_id,
-            audio_url=audio_url,
-            midi_put_url=midi_put_url,
-            callback_url=callback_url,
-            callback_token=callback_token,
-            model=model,
-            scratch_dir=scratch_dir,
-            zip_put_url=zip_put_url,
-        )
+        pipeline_kwargs: Dict[str, Any] = {
+            "job_id": job_id,
+            "audio_url": audio_url,
+            "midi_put_url": midi_put_url,
+            "callback_url": callback_url,
+            "callback_token": callback_token,
+            "model": model,
+            "scratch_dir": scratch_dir,
+            "zip_put_url": zip_put_url,
+            "stem_put_urls": stem_put_urls,
+            "preferred_instrument": preferred_instrument,
+        }
+        if output_format is not None:
+            pipeline_kwargs["format"] = output_format
+        if pdf_put_url is not None:
+            pipeline_kwargs["pdf_put_url"] = pdf_put_url
+        if musicxml_put_url is not None:
+            pipeline_kwargs["musicxml_put_url"] = musicxml_put_url
+
+        run_pipeline(**pipeline_kwargs)
         return {
             "success": True,
             "job_id": job_id,
@@ -161,8 +185,13 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
     audio_url = payload["audio_url"]
     midi_put_url = payload["midi_put_url"]
     zip_put_url = payload.get("zip_put_url")
+    stem_put_urls = payload.get("stemPutUrls") or payload.get("stem_put_urls")
+    preferred_instrument = payload.get("preferredInstrument") or payload.get("preferred_instrument", "piano")
     callback_url = payload["callback_url"]
     callback_token = payload["callback_token"]
+    output_format = payload.get("format")
+    pdf_put_url = payload.get("pdf_put_url") or payload.get("pdfPutUrl")
+    musicxml_put_url = payload.get("musicxml_put_url") or payload.get("musicxmlPutUrl")
 
     scratch_dir = Path(f"/tmp/scratch/{job_id}")
     scratch_dir.mkdir(parents=True, exist_ok=True)
@@ -285,11 +314,52 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
         from merge_stems import merge_stems
         multitrack_mid, stems_zip, multi_track_stats = merge_stems(stem_files, scratch_dir)
 
+        # Step 5b: Render stem audio files if stem_put_urls provided
+        has_audio_stems = False
+        if stem_put_urls:
+            try:
+                from merge_stems import render_all_stems
+                from transcribe_job import upload_stem_audio
+                stems_to_render = {k: v for k, v in stem_files.items() if v and v.exists()}
+                rendered_stems = render_all_stems(
+                    stems_to_render,
+                    scratch_dir,
+                    preferred_instrument=preferred_instrument,
+                )
+                uploaded_count = 0
+                for stem_k, put_url in stem_put_urls.items():
+                    if stem_k in rendered_stems and rendered_stems[stem_k].exists():
+                        upload_stem_audio(rendered_stems[stem_k], put_url)
+                        uploaded_count += 1
+                if uploaded_count > 0:
+                    has_audio_stems = True
+            except Exception as stem_err:
+                print(f"Warning: Audio stem rendering or upload failed: {stem_err}", file=sys.stderr)
+
         # Step 6: Extract metrics and upload files to R2
         metrics = extract_midi_metrics(multitrack_mid)
         upload_midi(multitrack_mid, midi_put_url)
         if zip_put_url:
             upload_zip(stems_zip, zip_put_url)
+
+        # Step 6b: Render sheet music if sheets format requested
+        if output_format in ("sheets", "all"):
+            try:
+                from sheet_music import render_midi_to_sheets
+                from transcribe_job import upload_sheet_pdf, upload_musicxml
+                score_pdf = scratch_dir / "score.pdf"
+                score_musicxml = scratch_dir / "score.musicxml"
+                render_midi_to_sheets(
+                    multitrack_mid,
+                    output_pdf=score_pdf,
+                    output_musicxml=score_musicxml,
+                )
+                if pdf_put_url and score_pdf.exists():
+                    upload_sheet_pdf(score_pdf, pdf_put_url)
+                if musicxml_put_url and score_musicxml.exists():
+                    upload_musicxml(score_musicxml, musicxml_put_url)
+            except Exception as sheet_err:
+                print(f"Warning: Sheet music generation or upload failed: {sheet_err}", file=sys.stderr)
 
         midi_stats: Dict[str, Any] = {"totalNotes": metrics["totalNotes"]}
         if metrics.get("minPitch") is not None:
@@ -305,6 +375,8 @@ def process_multitrack_parallel(payload: Dict[str, Any], stem_runner=None) -> Di
             "multiTrackStats": multi_track_stats,
             "trackMode": "multitrack",
         }
+        if has_audio_stems:
+            callback_payload["hasAudioStems"] = True
         if zip_put_url:
             callback_payload["downloadZipUrl"] = zip_put_url.split("?")[0]
 
@@ -352,11 +424,11 @@ if modal is not None:
     # High-speed YourMT3 GPU Image with PyTorch, CUDA 12, and pre-baked weights
     yourmt3_image = (
         modal.Image.debian_slim(python_version="3.11")
-        .apt_install("git", "git-lfs", "ffmpeg")
+        .apt_install("git", "git-lfs", "ffmpeg", "fluidsynth", "fluid-soundfont-gm", "musescore3")
         .pip_install(
             "torch>=2.1.0",
             "torchaudio",
-            "transformers>=4.35.0,<5.0.0",
+            "transformers==4.43.4",
             "accelerate",
             "mt3-infer",
             "pretty_midi",
@@ -368,19 +440,24 @@ if modal is not None:
         .env({"PYTHONPATH": "/app:/root:$PYTHONPATH"})
         .add_local_file(Path(__file__).parent / "transcribe_job.py", "/app/transcribe_job.py")
         .add_local_file(Path(__file__).parent / "merge_stems.py", "/app/merge_stems.py")
+        .add_local_file(Path(__file__).parent / "sheet_music.py", "/app/sheet_music.py")
         .add_local_file(Path(__file__).parent / "transcribe_job.py", "/root/transcribe_job.py")
         .add_local_file(Path(__file__).parent / "merge_stems.py", "/root/merge_stems.py")
+        .add_local_file(Path(__file__).parent / "sheet_music.py", "/root/sheet_music.py")
     )
 
     # Omnizart GPU Image with legacy TensorFlow and worker scripts
     gpu_image = (
         modal.Image.from_registry("mctlab/omnizart:latest")
+        .apt_install("fluidsynth", "fluid-soundfont-gm", "musescore3")
         .pip_install("fastapi[standard]", "pretty_midi", "mido", "requests")
         .env({"PYTHONPATH": "/app:/root:$PYTHONPATH"})
         .add_local_file(Path(__file__).parent / "transcribe_job.py", "/app/transcribe_job.py")
         .add_local_file(Path(__file__).parent / "merge_stems.py", "/app/merge_stems.py")
+        .add_local_file(Path(__file__).parent / "sheet_music.py", "/app/sheet_music.py")
         .add_local_file(Path(__file__).parent / "transcribe_job.py", "/root/transcribe_job.py")
         .add_local_file(Path(__file__).parent / "merge_stems.py", "/root/merge_stems.py")
+        .add_local_file(Path(__file__).parent / "sheet_music.py", "/root/sheet_music.py")
     )
 
     @app.cls(

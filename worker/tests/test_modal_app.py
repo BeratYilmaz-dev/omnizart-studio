@@ -195,6 +195,8 @@ def test_process_transcription_request_success():
                 model="Piano",
                 scratch_dir="/tmp/scratch/test-job-123",
                 zip_put_url="https://example.com/stems.zip",
+                stem_put_urls=None,
+                preferred_instrument="piano",
             )
             # Verify cleanup was called
             mock_rm.assert_called_once_with("/tmp/scratch/test-job-123", ignore_errors=True)
@@ -331,4 +333,82 @@ def test_omnizart_gpu_worker_transcribe_single():
         res = single_fn(payload)
         assert res["success"] is True
         mock_proc.assert_called_once_with(payload)
+
+
+def test_process_transcription_request_with_format_sheets():
+    payload = {
+        "job_id": "test-job-sheets",
+        "audio_url": "https://example.com/audio.wav",
+        "midi_put_url": "https://example.com/out.mid",
+        "callback_url": "https://api.example.com/callback",
+        "callback_token": "secret-token",
+        "model": "Piano",
+        "format": "sheets",
+        "pdf_put_url": "https://example.com/score.pdf",
+        "musicxml_put_url": "https://example.com/score.musicxml",
+    }
+    with patch("modal_app.run_pipeline", return_value=0) as mock_pipeline:
+        with patch("modal_app.shutil.rmtree"):
+            result = process_transcription_request(payload)
+            assert result["success"] is True
+            assert result["job_id"] == "test-job-sheets"
+            mock_pipeline.assert_called_once_with(
+                job_id="test-job-sheets",
+                audio_url="https://example.com/audio.wav",
+                midi_put_url="https://example.com/out.mid",
+                callback_url="https://api.example.com/callback",
+                callback_token="secret-token",
+                model="Piano",
+                scratch_dir="/tmp/scratch/test-job-sheets",
+                zip_put_url=None,
+                stem_put_urls=None,
+                preferred_instrument="piano",
+                format="sheets",
+                pdf_put_url="https://example.com/score.pdf",
+                musicxml_put_url="https://example.com/score.musicxml",
+            )
+
+
+def test_process_multitrack_parallel_with_format_sheets(tmp_path):
+    payload = {
+        "job_id": "test-multi-sheets",
+        "audio_url": "https://example.com/audio.wav",
+        "midi_put_url": "https://example.com/multi.mid",
+        "callback_url": "https://api.example.com/callback",
+        "callback_token": "secret-token",
+        "model": "MultiTrack",
+        "format": "sheets",
+        "pdf_put_url": "https://example.com/score.pdf",
+        "musicxml_put_url": "https://example.com/score.musicxml",
+    }
+
+    dummy_midi_bytes = b"MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0"
+    mock_runner = MagicMock(spec=["starmap"])
+    mock_runner.starmap.return_value = [dummy_midi_bytes, dummy_midi_bytes, dummy_midi_bytes]
+
+    def fake_download(url, dest):
+        dest.write_bytes(b"RIFF dummy wav")
+
+    def fake_render(midi_in, output_pdf=None, output_musicxml=None):
+        if output_pdf:
+            output_pdf.write_bytes(b"%PDF dummy")
+        if output_musicxml:
+            output_musicxml.write_bytes(b"<?xml dummy")
+        return {"pdf": output_pdf, "musicxml": output_musicxml}
+
+    with patch("modal_app.download_audio", side_effect=fake_download), \
+         patch("modal_app.upload_midi"), \
+         patch("modal_app.send_callback"), \
+         patch("modal_app.extract_midi_metrics", return_value={"totalNotes": 30, "minPitch": 36, "maxPitch": 84, "durationSec": 12.5}), \
+         patch("merge_stems.merge_stems", return_value=(tmp_path / "multi.mid", tmp_path / "stems.zip", {"drums": {"totalNotes": 10}, "vocals": {"totalNotes": 10}, "keys": {"totalNotes": 10}})), \
+         patch("sheet_music.render_midi_to_sheets", side_effect=fake_render) as mock_render, \
+         patch("transcribe_job.upload_sheet_pdf") as mock_upload_pdf, \
+         patch("transcribe_job.upload_musicxml") as mock_upload_xml:
+
+        result = process_multitrack_parallel(payload, stem_runner=mock_runner)
+        assert result["success"] is True
+        assert mock_render.called
+        assert mock_upload_pdf.called
+        assert mock_upload_xml.called
+
 

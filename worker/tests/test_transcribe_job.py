@@ -16,6 +16,8 @@ from transcribe_job import (
     run_pipeline,
     download_audio,
     upload_midi,
+    upload_sheet_pdf,
+    upload_musicxml,
     send_callback,
     run_transcription,
     get_audio_duration_sec,
@@ -23,6 +25,7 @@ from transcribe_job import (
     MAX_FILE_SIZE_BYTES,
     MAX_AUDIO_DURATION_SEC,
     TRANSCRIPTION_TIMEOUT_SEC,
+    ALLOWED_FORMATS,
 )
 
 
@@ -819,4 +822,268 @@ def test_pipeline_multitrack_all_passes_fail(tmp_path):
     assert code != 0
     assert callback_calls[-1]["status"] == "failed"
     assert "No notes detected across any stem" in callback_calls[-1]["error"]
+
+
+def test_upload_sheet_pdf(tmp_path):
+    pdf_file = tmp_path / "score.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4 dummy pdf data")
+
+    mock_put = MagicMock()
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.raise_for_status = MagicMock()
+    mock_put.return_value = mock_resp
+
+    with patch("requests.put", mock_put):
+        upload_sheet_pdf(pdf_file, "https://r2.example.com/score.pdf")
+        mock_put.assert_called_once_with(
+            "https://r2.example.com/score.pdf",
+            data=b"%PDF-1.4 dummy pdf data",
+            headers={"Content-Type": "application/pdf"},
+            timeout=60,
+        )
+
+
+def test_upload_musicxml(tmp_path):
+    xml_file = tmp_path / "score.musicxml"
+    xml_file.write_bytes(b"<?xml dummy musicxml data")
+
+    mock_put = MagicMock()
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.raise_for_status = MagicMock()
+    mock_put.return_value = mock_resp
+
+    with patch("requests.put", mock_put):
+        upload_musicxml(xml_file, "https://r2.example.com/score.musicxml")
+        mock_put.assert_called_once_with(
+            "https://r2.example.com/score.musicxml",
+            data=b"<?xml dummy musicxml data",
+            headers={"Content-Type": "application/vnd.recordare.musicxml+xml"},
+            timeout=60,
+        )
+
+
+def test_pipeline_sheets_format_single_track_success(tmp_path):
+    callback_calls = []
+    put_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def mock_put(url, data=None, headers=None, timeout=None):
+        put_calls.append({"url": url, "data": data, "headers": headers})
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    midi_file = tmp_path / "input.mid"
+    create_test_midi(midi_file, notes_pitches=(60, 64, 67, 72))
+
+    def fake_render_sheets(midi_in, output_pdf=None, output_musicxml=None):
+        assert midi_in.exists()
+        if output_pdf:
+            output_pdf.write_bytes(b"%PDF-1.4 test pdf")
+        if output_musicxml:
+            output_musicxml.write_bytes(b"<?xml test xml")
+        return {"pdf": output_pdf, "musicxml": output_musicxml}
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("requests.put", side_effect=mock_put):
+            with patch("transcribe_job.download_audio"):
+                with patch("transcribe_job.run_transcription", return_value=midi_file):
+                    with patch("sheet_music.render_midi_to_sheets", side_effect=fake_render_sheets) as mock_render:
+                        code = run_pipeline(
+                            job_id="job-sheets",
+                            audio_url="https://r2.example.com/audio.wav",
+                            midi_put_url="https://r2.example.com/output.mid",
+                            callback_url="https://api.example.com/callback",
+                            callback_token="secret-token",
+                            model="Piano",
+                            scratch_dir=str(tmp_path),
+                            format="sheets",
+                            pdf_put_url="https://r2.example.com/score.pdf",
+                            musicxml_put_url="https://r2.example.com/score.musicxml",
+                        )
+
+    assert code == 0
+    assert callback_calls[0] == {"status": "running"}
+    assert callback_calls[1]["status"] == "done"
+
+    mock_render.assert_called_once_with(
+        midi_file,
+        output_pdf=tmp_path / "score.pdf",
+        output_musicxml=tmp_path / "score.musicxml",
+    )
+
+    put_urls = [p["url"] for p in put_calls]
+    assert "https://r2.example.com/output.mid" in put_urls
+    assert "https://r2.example.com/score.pdf" in put_urls
+    assert "https://r2.example.com/score.musicxml" in put_urls
+
+    pdf_put = next(p for p in put_calls if p["url"] == "https://r2.example.com/score.pdf")
+    assert pdf_put["headers"]["Content-Type"] == "application/pdf"
+    assert pdf_put["data"] == b"%PDF-1.4 test pdf"
+
+    xml_put = next(p for p in put_calls if p["url"] == "https://r2.example.com/score.musicxml")
+    assert xml_put["headers"]["Content-Type"] == "application/vnd.recordare.musicxml+xml"
+    assert xml_put["data"] == b"<?xml test xml"
+
+
+def test_pipeline_sheets_format_multitrack_success(tmp_path):
+    callback_calls = []
+    put_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def mock_put(url, data=None, headers=None, timeout=None):
+        put_calls.append({"url": url, "data": data, "headers": headers})
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    music_mid = tmp_path / "music.mid"
+    create_test_midi(music_mid, notes_pitches=(60, 64))
+
+    def fake_run_transcription(audio_path, out_dir, model=None):
+        if model == "Piano":
+            return music_mid
+        raise Exception(f"No {model}")
+
+    def fake_render_sheets(midi_in, output_pdf=None, output_musicxml=None):
+        assert midi_in.exists()
+        if output_pdf:
+            output_pdf.write_bytes(b"%PDF-1.4 test multitrack pdf")
+        if output_musicxml:
+            output_musicxml.write_bytes(b"<?xml test multitrack xml")
+        return {"pdf": output_pdf, "musicxml": output_musicxml}
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("requests.put", side_effect=mock_put):
+            with patch("transcribe_job.download_audio"):
+                with patch("transcribe_job.run_transcription", side_effect=fake_run_transcription):
+                    with patch("sheet_music.render_midi_to_sheets", side_effect=fake_render_sheets) as mock_render:
+                        code = run_pipeline(
+                            job_id="job-multi-sheets",
+                            audio_url="https://r2.example.com/audio.wav",
+                            midi_put_url="https://r2.example.com/multitrack.mid",
+                            callback_url="https://api.example.com/callback",
+                            callback_token="secret-token",
+                            model="MultiTrack",
+                            scratch_dir=str(tmp_path),
+                            format="sheets",
+                            pdf_put_url="https://r2.example.com/score.pdf",
+                            musicxml_put_url="https://r2.example.com/score.musicxml",
+                        )
+
+    assert code == 0
+    assert callback_calls[1]["status"] == "done"
+    assert mock_render.called
+    render_args = mock_render.call_args
+    assert render_args.kwargs["output_pdf"] == tmp_path / "score.pdf"
+    assert render_args.kwargs["output_musicxml"] == tmp_path / "score.musicxml"
+
+
+def test_pipeline_sheets_failure_reports_failed_callback(tmp_path):
+    callback_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    midi_file = tmp_path / "input.mid"
+    create_test_midi(midi_file, notes_pitches=(60, 64))
+
+    with patch("requests.post", side_effect=mock_post):
+        with patch("transcribe_job.download_audio"):
+            with patch("transcribe_job.run_transcription", return_value=midi_file):
+                with patch("transcribe_job.upload_midi"):
+                    with patch("sheet_music.render_midi_to_sheets", side_effect=RuntimeError("MuseScore crashed")):
+                        code = run_pipeline(
+                            job_id="job-sheets-crash",
+                            audio_url="https://r2.example.com/audio.wav",
+                            midi_put_url="https://r2.example.com/output.mid",
+                            callback_url="https://api.example.com/callback",
+                            callback_token="secret-token",
+                            scratch_dir=str(tmp_path),
+                            format="sheets",
+                        )
+
+    assert code != 0
+    assert callback_calls[-1]["status"] == "failed"
+    assert "MuseScore crashed" in callback_calls[-1]["error"]
+
+
+def test_pipeline_invalid_format_raises_error(tmp_path):
+    callback_calls = []
+
+    def mock_post(url, json=None, headers=None, timeout=None):
+        callback_calls.append(json)
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    with patch("requests.post", side_effect=mock_post):
+        code = run_pipeline(
+            job_id="job-bad-format",
+            audio_url="https://r2.example.com/audio.wav",
+            midi_put_url="https://r2.example.com/output.mid",
+            callback_url="https://api.example.com/callback",
+            callback_token="secret-token",
+            format="unsupported_format",
+            scratch_dir=str(tmp_path),
+        )
+
+    assert code != 0
+    assert callback_calls[-1]["status"] == "failed"
+    assert "Invalid format 'unsupported_format'" in callback_calls[-1]["error"]
+
+
+def test_cli_main_with_format_sheets(tmp_path, monkeypatch):
+    test_args = [
+        "transcribe_job.py",
+        "--job-id", "job-cli-sheets",
+        "--audio-url", "https://r2.example.com/in.wav",
+        "--midi-put-url", "https://r2.example.com/out.mid",
+        "--callback-url", "https://api.example.com/cb",
+        "--callback-token", "tok",
+        "--model", "Piano",
+        "--scratch-dir", str(tmp_path),
+        "--format", "sheets",
+        "--pdf-put-url", "https://r2.example.com/score.pdf",
+        "--musicxml-put-url", "https://r2.example.com/score.musicxml",
+    ]
+    monkeypatch.setattr(sys, "argv", test_args)
+
+    with patch("transcribe_job.run_pipeline", return_value=0) as mock_pipe:
+        ret = main()
+        assert ret == 0
+        mock_pipe.assert_called_once_with(
+            job_id="job-cli-sheets",
+            audio_url="https://r2.example.com/in.wav",
+            midi_put_url="https://r2.example.com/out.mid",
+            callback_url="https://api.example.com/cb",
+            callback_token="tok",
+            model="Piano",
+            scratch_dir=str(tmp_path),
+            format="sheets",
+            pdf_put_url="https://r2.example.com/score.pdf",
+            musicxml_put_url="https://r2.example.com/score.musicxml",
+        )
+
 

@@ -81,6 +81,32 @@ describe('Contract Validation', () => {
       assert.strictEqual(res.error, undefined);
     });
 
+    it('accepts valid job request with optional preferredInstrument', () => {
+      const valid = {
+        filename: 'guitar.mp3',
+        sizeBytes: 1000,
+        durationSec: 60,
+        model: 'MultiTrack',
+        turnstileToken: 'tok',
+        preferredInstrument: 'guitar',
+      };
+      assert.strictEqual(validateCreateJobRequest(valid).valid, true);
+    });
+
+    it('rejects invalid preferredInstrument', () => {
+      const invalid = {
+        filename: 'guitar.mp3',
+        sizeBytes: 1000,
+        durationSec: 60,
+        model: 'MultiTrack',
+        turnstileToken: 'tok',
+        preferredInstrument: 'synthesizer-999',
+      };
+      const res = validateCreateJobRequest(invalid);
+      assert.strictEqual(res.valid, false);
+      assert.match(res.error || '', /preferredInstrument/i);
+    });
+
     it('accepts valid job request with PianoV2 model', () => {
       const valid = {
         filename: 'bach.mp3',
@@ -243,6 +269,26 @@ describe('Contract Validation', () => {
       };
       const res = validateCallbackPayload(payload);
       assert.strictEqual(res.valid, true);
+    });
+
+    it('accepts valid callback payload with hasAudioStems flag', () => {
+      const payload = {
+        status: 'done',
+        hasAudioStems: true,
+        midiStats: { totalNotes: 100 },
+      };
+      const result = validateCallbackPayload(payload);
+      assert.strictEqual(result.valid, true);
+    });
+
+    it('rejects invalid hasAudioStems in callback payload', () => {
+      const payload = {
+        status: 'done',
+        hasAudioStems: 'yes',
+      };
+      const result = validateCallbackPayload(payload);
+      assert.strictEqual(result.valid, false);
+      assert.match(result.error || '', /hasAudioStems/i);
     });
 
     it('rejects invalid progressPercent in callback payload', () => {

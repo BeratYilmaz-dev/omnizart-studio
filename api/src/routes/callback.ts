@@ -60,6 +60,7 @@ callbackRouter.post('/:id/callback', async (c) => {
       midiStats: payload.midiStats,
       multiTrackStats: payload.multiTrackStats,
       trackMode: payload.trackMode,
+      hasAudioStems: payload.hasAudioStems,
       stageMessage: payload.stageMessage || 'Transcription complete',
       progressPercent: 100,
     });

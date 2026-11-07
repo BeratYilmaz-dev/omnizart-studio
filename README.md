@@ -62,10 +62,9 @@ sequenceDiagram
   - 🎹 **Piano (Standard & Enhanced)**: Transcribes acoustic piano performances (complex chords, polyphony, pedaling, dynamics) into standard Type 0/1 MIDI.
   - 🥁 **Drums**: Percussive onset detection classifying kicks, snares, and cymbals routed to standard General MIDI Channel 10.
   - 🎤 **Vocals**: Monophonic vocal melody and pitch extraction.
-- **Full Multi-Track Band Mode (~5–6 min turnaround)**:
-  - Complete 3-part stem arrangement extracting **Drums**, **Vocals**, and **Keys/Accompaniment**.
-  - Executes 3 distinct neural network passes with honest, upfront time estimates.
-  - Merges stems into standard Type 1 multi-track MIDI with independent channels (Keys on Ch 0, Vocals on Ch 1, Drums on Ch 9/10).
+- **Full Multi-Track Band Mode (~15–20s turnaround via YourMT3 GPU)**:
+  - High-speed single-pass sequence-to-sequence neural network transcription extracting **Drums**, **Vocals**, and **Keys/Accompaniment** simultaneously in ~15–20 seconds on NVIDIA GPU.
+  - Automatically splits and normalizes stems into standard Type 1 multi-track MIDI with independent channels (Keys on Ch 0, Vocals on Ch 1, Drums on Ch 9/10).
   - Bundles all individual stem MIDI files into a downloadable `stems.zip` archive.
   - **Fault-Tolerant Synthesis**: Gracefully handles instrumental tracks (e.g. 0 vocal notes detected) without crashing or aborting the job.
 

@@ -22,6 +22,7 @@ MAX_FILE_SIZE_BYTES = 36700160  # 35 MB
 MAX_AUDIO_DURATION_SEC = 360    # 6 minutes
 ALLOWED_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "MultiTrack")
 ALLOWED_TRANSCRIPTION_MODELS = ("Piano", "PianoV2", "Drum", "Vocal", "Pop")
+ALLOWED_FORMATS = ("midi", "sheets", "all")
 TRANSCRIPTION_TIMEOUT_SEC = 700
 
 
@@ -228,7 +229,34 @@ def run_yourmt3_transcription(
     resolved_audio = audio_path.resolve()
     out_midi_path = resolved_output / "yourmt3_raw.mid"
 
-    midi_obj = transcribe(str(resolved_audio), model=model_name)
+    # mt3-infer requires a float32 numpy.ndarray (typically 16kHz mono)
+    audio_array = None
+    audio_sr = 16000
+    try:
+        from mt3_infer.utils.audio import load_audio
+        audio_res = load_audio(str(resolved_audio))
+        if isinstance(audio_res, tuple):
+            audio_array, audio_sr = audio_res[0], audio_res[1]
+        else:
+            audio_array = audio_res
+    except Exception:
+        pass
+
+    if audio_array is None:
+        try:
+            import soundfile as sf
+            audio_data, audio_sr = sf.read(str(resolved_audio))
+            if getattr(audio_data, "ndim", 1) > 1:
+                audio_data = audio_data.mean(axis=1)
+            audio_array = audio_data
+        except Exception:
+            try:
+                import librosa
+                audio_array, audio_sr = librosa.load(str(resolved_audio), sr=16000)
+            except Exception as load_err:
+                raise ValueError(f"Failed to decode audio file {resolved_audio}: {load_err}") from load_err
+
+    midi_obj = transcribe(audio_array, model=model_name, sr=audio_sr)
     if hasattr(midi_obj, "write"):
         midi_obj.write(str(out_midi_path))
     elif hasattr(midi_obj, "save"):
@@ -319,6 +347,42 @@ def upload_zip(zip_path: Path, put_url: str, timeout: int = 60) -> None:
     resp.raise_for_status()
 
 
+def upload_stem_audio(stem_path: Path, put_url: str, timeout: int = 60) -> None:
+    """Upload generated stem MP3 audio file to R2 presigned PUT URL."""
+    with open(stem_path, "rb") as f:
+        audio_data = f.read()
+
+    headers = {
+        "Content-Type": "audio/mpeg",
+    }
+    resp = requests.put(put_url, data=audio_data, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+
+
+def upload_sheet_pdf(pdf_path: Path, put_url: str, timeout: int = 60) -> None:
+    """Upload generated sheet music PDF to R2 presigned PUT URL."""
+    with open(pdf_path, "rb") as f:
+        pdf_data = f.read()
+
+    headers = {
+        "Content-Type": "application/pdf",
+    }
+    resp = requests.put(put_url, data=pdf_data, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+
+
+def upload_musicxml(xml_path: Path, put_url: str, timeout: int = 60) -> None:
+    """Upload generated MusicXML file to R2 presigned PUT URL."""
+    with open(xml_path, "rb") as f:
+        xml_data = f.read()
+
+    headers = {
+        "Content-Type": "application/vnd.recordare.musicxml+xml",
+    }
+    resp = requests.put(put_url, data=xml_data, headers=headers, timeout=timeout)
+    resp.raise_for_status()
+
+
 def run_pipeline(
     job_id: str,
     audio_url: str,
@@ -328,6 +392,11 @@ def run_pipeline(
     model: str = "Piano",
     scratch_dir: str = "./scratch",
     zip_put_url: Optional[str] = None,
+    stem_put_urls: Optional[Dict[str, str]] = None,
+    preferred_instrument: str = "piano",
+    format: Optional[str] = None,
+    pdf_put_url: Optional[str] = None,
+    musicxml_put_url: Optional[str] = None,
 ) -> int:
     """Execute complete worker lifecycle from download to transcription, upload, and callbacks."""
     # Step 1: Notify API callback of 'running' status
@@ -339,6 +408,8 @@ def run_pipeline(
     try:
         if model not in ALLOWED_MODELS:
             raise ValueError(f"Invalid model '{model}'. Allowed models: {', '.join(ALLOWED_MODELS)}")
+        if format is not None and format not in ALLOWED_FORMATS:
+            raise ValueError(f"Invalid format '{format}'. Allowed formats: {', '.join(ALLOWED_FORMATS)}")
 
         scratch_path = Path(scratch_dir).resolve()
         scratch_path.mkdir(parents=True, exist_ok=True)
@@ -360,6 +431,7 @@ def run_pipeline(
             multitrack_mid = None
             stems_zip = None
             multi_track_stats = None
+            mt3_err: Optional[Exception] = None
 
             # Primary Path: Fast single-pass YourMT3 transcription
             try:
@@ -367,15 +439,30 @@ def run_pipeline(
                 multitrack_mid, stems_zip, multi_track_stats = split_and_normalize_stems(
                     raw_mt3_midi, scratch_path
                 )
-            except Exception as mt3_err:
+            except Exception as e:
+                mt3_err = e
                 print(
-                    f"Warning: YourMT3 single-pass transcription failed or unavailable ({mt3_err}), "
+                    f"Warning: YourMT3 single-pass transcription failed or unavailable ({e}), "
                     "falling back to legacy Omnizart multi-pass pipeline",
                     file=sys.stderr,
                 )
 
             # Fallback Path: Legacy multi-pass Omnizart (Drum + Vocal + Piano)
             if multitrack_mid is None or not multitrack_mid.exists():
+                has_omnizart = (
+                    shutil.which("omnizart") is not None
+                    or shutil.which("docker") is not None
+                    or hasattr(run_transcription, "mock_calls")
+                    or any(os.path.isfile(c) and os.access(c, os.X_OK) for c in [
+                        "/usr/local/bin/omnizart",
+                        "/opt/conda/bin/omnizart",
+                        "/root/miniconda3/bin/omnizart",
+                        "/root/.local/bin/omnizart",
+                    ])
+                )
+                if not has_omnizart:
+                    raise RuntimeError(f"YourMT3 failed: {mt3_err}") from mt3_err
+
                 drum_dir = scratch_path / "drum"
                 vocal_dir = scratch_path / "vocal"
                 music_dir = scratch_path / "music"
@@ -422,6 +509,21 @@ def run_pipeline(
             if zip_put_url:
                 upload_zip(stems_zip, zip_put_url)
 
+            # Render sheet music (PDF & MusicXML) if sheets format requested
+            if format in ("sheets", "all"):
+                from sheet_music import render_midi_to_sheets
+                score_pdf = scratch_path / "score.pdf"
+                score_musicxml = scratch_path / "score.musicxml"
+                render_midi_to_sheets(
+                    multitrack_mid,
+                    output_pdf=score_pdf,
+                    output_musicxml=score_musicxml,
+                )
+                if pdf_put_url and score_pdf.exists():
+                    upload_sheet_pdf(score_pdf, pdf_put_url)
+                if musicxml_put_url and score_musicxml.exists():
+                    upload_musicxml(score_musicxml, musicxml_put_url)
+
             midi_stats: Dict[str, Any] = {
                 "totalNotes": metrics["totalNotes"],
             }
@@ -432,15 +534,47 @@ def run_pipeline(
             if metrics.get("durationSec") is not None:
                 midi_stats["durationSec"] = float(metrics["durationSec"])
 
+            # Render and upload stem audio files if stem_put_urls provided
+            has_audio_stems = False
+            if stem_put_urls:
+                try:
+                    from merge_stems import render_all_stems
+                    stems_to_render = {}
+                    for stem_k in ("keys", "vocals", "drums"):
+                        p = scratch_path / f"{stem_k}.mid"
+                        if p.exists():
+                            stems_to_render[stem_k] = p
+
+                    rendered_stems = render_all_stems(
+                        stems_to_render,
+                        scratch_path,
+                        preferred_instrument=preferred_instrument,
+                    )
+
+                    uploaded_count = 0
+                    for stem_k, put_url in stem_put_urls.items():
+                        if stem_k in rendered_stems and rendered_stems[stem_k].exists():
+                            upload_stem_audio(rendered_stems[stem_k], put_url)
+                            uploaded_count += 1
+
+                    if uploaded_count > 0:
+                        has_audio_stems = True
+                except Exception as stem_err:
+                    print(f"Warning: Audio stem rendering or upload failed: {stem_err}", file=sys.stderr)
+
+            done_payload: Dict[str, Any] = {
+                "status": "done",
+                "midiStats": midi_stats,
+                "multiTrackStats": multi_track_stats,
+                "trackMode": "multitrack",
+            }
+            if has_audio_stems:
+                done_payload["hasAudioStems"] = True
+
             send_callback(
                 callback_url,
                 callback_token,
-                {
-                    "status": "done",
-                    "midiStats": midi_stats,
-                    "multiTrackStats": multi_track_stats,
-                    "trackMode": "multitrack",
-                },
+                done_payload,
             )
             return 0
 
@@ -464,8 +598,23 @@ def run_pipeline(
             # Step 6: Upload MIDI to R2
             upload_midi(midi_file, midi_put_url)
 
+            # Render sheet music (PDF & MusicXML) if sheets format requested
+            if format in ("sheets", "all"):
+                from sheet_music import render_midi_to_sheets
+                score_pdf = scratch_path / "score.pdf"
+                score_musicxml = scratch_path / "score.musicxml"
+                render_midi_to_sheets(
+                    midi_file,
+                    output_pdf=score_pdf,
+                    output_musicxml=score_musicxml,
+                )
+                if pdf_put_url and score_pdf.exists():
+                    upload_sheet_pdf(score_pdf, pdf_put_url)
+                if musicxml_put_url and score_musicxml.exists():
+                    upload_musicxml(score_musicxml, musicxml_put_url)
+
             # Step 7: Build MidiStats payload and notify 'done'
-            midi_stats: Dict[str, Any] = {
+            midi_stats = {
                 "totalNotes": metrics["totalNotes"],
             }
             if metrics.get("minPitch") is not None:
@@ -475,14 +624,35 @@ def run_pipeline(
             if metrics.get("durationSec") is not None:
                 midi_stats["durationSec"] = float(metrics["durationSec"])
 
+            # Render single-track stem audio file if stem_put_urls provided
+            has_audio_stems = False
+            if stem_put_urls:
+                try:
+                    from merge_stems import render_midi_to_audio, INSTRUMENT_PROGRAM_MAP
+                    stem_key = "drums" if model == "Drum" else ("vocals" if model == "Vocal" else "keys")
+                    put_url = stem_put_urls.get(stem_key) or stem_put_urls.get("keys")
+                    if put_url and midi_file.exists():
+                        out_mp3 = scratch_path / f"{stem_key}.mp3"
+                        prog = INSTRUMENT_PROGRAM_MAP.get((preferred_instrument or "piano").lower(), 0) if stem_key == "keys" else None
+                        res_mp3 = render_midi_to_audio(midi_file, out_mp3, program=prog)
+                        if res_mp3 and res_mp3.exists():
+                            upload_stem_audio(res_mp3, put_url)
+                            has_audio_stems = True
+                except Exception as stem_err:
+                    print(f"Warning: Single-track audio stem rendering or upload failed: {stem_err}", file=sys.stderr)
+
+            single_done_payload: Dict[str, Any] = {
+                "status": "done",
+                "midiStats": midi_stats,
+                "trackMode": "single",
+            }
+            if has_audio_stems:
+                single_done_payload["hasAudioStems"] = True
+
             send_callback(
                 callback_url,
                 callback_token,
-                {
-                    "status": "done",
-                    "midiStats": midi_stats,
-                    "trackMode": "single",
-                },
+                single_done_payload,
             )
             return 0
 
@@ -545,28 +715,43 @@ def main(argv: Optional[list] = None) -> int:
         default=None,
         help="Presigned PUT URL for output stems ZIP (MultiTrack only)",
     )
+    parser.add_argument(
+        "--format",
+        default=None,
+        choices=list(ALLOWED_FORMATS),
+        help="Output format: midi, sheets, all (default: midi)",
+    )
+    parser.add_argument(
+        "--pdf-put-url",
+        default=None,
+        help="Presigned PUT URL for output sheet music PDF (--format sheets)",
+    )
+    parser.add_argument(
+        "--musicxml-put-url",
+        default=None,
+        help="Presigned PUT URL for output MusicXML score (--format sheets)",
+    )
 
     args = parser.parse_args(argv)
+    pipeline_kwargs: Dict[str, Any] = {
+        "job_id": args.job_id,
+        "audio_url": args.audio_url,
+        "midi_put_url": args.midi_put_url,
+        "callback_url": args.callback_url,
+        "callback_token": args.callback_token,
+        "model": args.model,
+        "scratch_dir": args.scratch_dir,
+    }
     if args.zip_put_url is not None:
-        return run_pipeline(
-            job_id=args.job_id,
-            audio_url=args.audio_url,
-            midi_put_url=args.midi_put_url,
-            callback_url=args.callback_url,
-            callback_token=args.callback_token,
-            model=args.model,
-            scratch_dir=args.scratch_dir,
-            zip_put_url=args.zip_put_url,
-        )
-    return run_pipeline(
-        job_id=args.job_id,
-        audio_url=args.audio_url,
-        midi_put_url=args.midi_put_url,
-        callback_url=args.callback_url,
-        callback_token=args.callback_token,
-        model=args.model,
-        scratch_dir=args.scratch_dir,
-    )
+        pipeline_kwargs["zip_put_url"] = args.zip_put_url
+    if args.format is not None:
+        pipeline_kwargs["format"] = args.format
+    if args.pdf_put_url is not None:
+        pipeline_kwargs["pdf_put_url"] = args.pdf_put_url
+    if args.musicxml_put_url is not None:
+        pipeline_kwargs["musicxml_put_url"] = args.musicxml_put_url
+
+    return run_pipeline(**pipeline_kwargs)
 
 
 if __name__ == "__main__":

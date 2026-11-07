@@ -8,6 +8,7 @@ import type {
   CreateJobResponse,
   JobRecord,
   JobStatusResponse,
+  StemAudioUrls,
 } from '@omnizart/contract/types';
 import { validateCreateJobRequest } from '@omnizart/contract/validation';
 import type { IJobRepository } from '../db/job-repository.ts';
@@ -162,6 +163,8 @@ jobsRouter.post('/', async (c) => {
     audioFilename: req.filename,
     durationSec: req.durationSec,
     sizeBytes: req.sizeBytes,
+    preferredInstrument: req.preferredInstrument || 'piano',
+    hasAudioStems: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -226,6 +229,26 @@ jobsRouter.post('/:id/uploaded', async (c) => {
     );
   }
 
+  // Generate presigned stem audio PUT URLs
+  const stemPutUrls: Record<string, string> = {};
+  if (job.model === 'MultiTrack') {
+    const [keysPut, vocalsPut, drumsPut] = await Promise.all([
+      r2Service.createPresignedUploadUrl(`audio/${id}_keys.mp3`, 'audio/mpeg'),
+      r2Service.createPresignedUploadUrl(`audio/${id}_vocals.mp3`, 'audio/mpeg'),
+      r2Service.createPresignedUploadUrl(`audio/${id}_drums.mp3`, 'audio/mpeg'),
+    ]);
+    stemPutUrls.keys = keysPut;
+    stemPutUrls.vocals = vocalsPut;
+    stemPutUrls.drums = drumsPut;
+  } else if (job.model === 'Drum') {
+    stemPutUrls.drums = await r2Service.createPresignedUploadUrl(`audio/${id}_drums.mp3`, 'audio/mpeg');
+  } else if (job.model === 'Vocal') {
+    stemPutUrls.vocals = await r2Service.createPresignedUploadUrl(`audio/${id}_vocals.mp3`, 'audio/mpeg');
+  } else {
+    // Piano, PianoV2
+    stemPutUrls.keys = await r2Service.createPresignedUploadUrl(`audio/${id}_keys.mp3`, 'audio/mpeg');
+  }
+
   // Compute callback URL
   const reqUrl = new URL(c.req.url);
   const apiBaseUrl = c.env?.API_BASE_URL || `${reqUrl.protocol}//${reqUrl.host}`;
@@ -238,6 +261,8 @@ jobsRouter.post('/:id/uploaded', async (c) => {
       audioUrl,
       midiPutUrl,
       ...(zipPutUrl ? { zipPutUrl } : {}),
+      stemPutUrls,
+      preferredInstrument: job.preferredInstrument || 'piano',
       callbackUrl,
       callbackToken,
       model: job.model,
@@ -281,12 +306,43 @@ jobsRouter.get('/:id', async (c) => {
     }
     const trackMode = job.trackMode || (job.model === 'MultiTrack' ? 'multitrack' : 'single');
 
+    let stemAudioUrls: StemAudioUrls | undefined = undefined;
+    if (job.hasAudioStems) {
+      if (job.model === 'MultiTrack' || job.trackMode === 'multitrack') {
+        const [keysUrl, vocalsUrl, drumsUrl] = await Promise.all([
+          r2Service.createPresignedDownloadUrl(`audio/${id}_keys.mp3`),
+          r2Service.createPresignedDownloadUrl(`audio/${id}_vocals.mp3`),
+          r2Service.createPresignedDownloadUrl(`audio/${id}_drums.mp3`),
+        ]);
+        stemAudioUrls = {
+          keys: keysUrl,
+          vocals: vocalsUrl,
+          drums: drumsUrl,
+        };
+      } else if (job.model === 'Drum') {
+        stemAudioUrls = {
+          drums: await r2Service.createPresignedDownloadUrl(`audio/${id}_drums.mp3`),
+        };
+      } else if (job.model === 'Vocal') {
+        stemAudioUrls = {
+          vocals: await r2Service.createPresignedDownloadUrl(`audio/${id}_vocals.mp3`),
+        };
+      } else {
+        stemAudioUrls = {
+          keys: await r2Service.createPresignedDownloadUrl(`audio/${id}_keys.mp3`),
+        };
+      }
+    }
+
     const res: JobStatusResponse = {
       jobId: job.id,
       status: 'done',
       stageMessage: 'Transcription complete',
       downloadMidiUrl,
       ...(downloadZipUrl ? { downloadZipUrl } : {}),
+      ...(stemAudioUrls ? { stemAudioUrls } : {}),
+      hasAudioStems: Boolean(job.hasAudioStems),
+      preferredInstrument: job.preferredInstrument,
       midiStats: job.midiStats,
       ...(job.multiTrackStats ? { multiTrackStats: job.multiTrackStats } : {}),
       trackMode,

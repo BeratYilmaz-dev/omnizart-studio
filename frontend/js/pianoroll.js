@@ -67,6 +67,8 @@ export class PianoRoll {
     this.onSeekCallback = options.onSeek || null;
     this.onNotesChangeCallback = options.onNotesChange || null;
     this.onNoteSelectCallback = options.onNoteSelect || null;
+    this.onKeyAudition = options.onKeyAudition || null;
+    this.onNoteAudition = options.onNoteAudition || null;
 
     const docTheme = typeof document !== 'undefined'
       ? document.documentElement.getAttribute('data-theme')
@@ -365,7 +367,21 @@ export class PianoRoll {
     if (typeof window === 'undefined' || !this.canvas.addEventListener) return;
 
     window.addEventListener('resize', () => this.resize());
-    this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    
+    // Fast pointerdown for instant zero-latency note auditioning & touch interaction
+    let lastDownTime = 0;
+    const handleDown = (e) => {
+      const now = performance.now();
+      if (now - lastDownTime < 35) return;
+      lastDownTime = now;
+      this.onMouseDown(e);
+    };
+
+    if (typeof window !== 'undefined' && window.PointerEvent) {
+      this.canvas.addEventListener('pointerdown', handleDown);
+    } else {
+      this.canvas.addEventListener('mousedown', handleDown);
+    }
     window.addEventListener('mousemove', (e) => this.onMouseMove(e));
     window.addEventListener('mouseup', () => {
       this.isDraggingPlayhead = false;
@@ -449,7 +465,13 @@ export class PianoRoll {
     if (x < this.keyWidth) {
       if (y > this.rulerHeight) {
         const pitch = this.yToMidi(y);
-        if (pitch !== null && this.synth) this.synth.triggerNote(pitch, 90, 0.4);
+        if (pitch !== null) {
+          if (this.onKeyAudition) {
+            this.onKeyAudition(pitch, 90);
+          } else if (this.synth) {
+            this.synth.triggerNote(pitch, 90, 0.4);
+          }
+        }
       }
       return;
     }
@@ -463,7 +485,11 @@ export class PianoRoll {
     const clickedNote = this.findNoteAt(x, y);
     if (clickedNote) {
       this.selectedNote = clickedNote;
-      if (this.synth) this.synth.triggerNote(clickedNote.pitch, clickedNote.velocity, 0.45);
+      if (this.onNoteAudition) {
+        this.onNoteAudition(clickedNote.pitch, clickedNote.velocity, clickedNote.track);
+      } else if (this.synth) {
+        this.synth.triggerNote(clickedNote.pitch, clickedNote.velocity, 0.45);
+      }
       this.onNoteSelectCallback?.(clickedNote);
       this.render();
       return;

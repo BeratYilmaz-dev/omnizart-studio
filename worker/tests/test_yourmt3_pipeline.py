@@ -25,8 +25,13 @@ def _create_sample_midi(path: Path) -> Path:
 
 
 def test_run_yourmt3_transcription_success(tmp_path: Path):
+    import wave
     audio_file = tmp_path / "test.wav"
-    audio_file.write_bytes(b"RIFFdummydataWAVEfmt ")
+    with wave.open(str(audio_file), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 1600)
     out_dir = tmp_path / "out"
 
     # Mock mt3_infer module and transcribe function
@@ -42,7 +47,11 @@ def test_run_yourmt3_transcription_success(tmp_path: Path):
         result_mid = run_yourmt3_transcription(audio_file, out_dir)
         assert result_mid.exists()
         assert result_mid.name == "yourmt3_raw.mid"
-        mock_mt3_module.transcribe.assert_called_once_with(str(audio_file), model="yourmt3")
+        assert mock_mt3_module.transcribe.call_count == 1
+        args, kwargs = mock_mt3_module.transcribe.call_args
+        assert kwargs.get("model") == "yourmt3"
+        import numpy as np
+        assert isinstance(args[0], np.ndarray)
 
 
 def test_run_yourmt3_transcription_missing_dependency(tmp_path: Path):

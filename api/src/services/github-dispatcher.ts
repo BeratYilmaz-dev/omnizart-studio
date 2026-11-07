@@ -8,6 +8,8 @@ export interface DispatchWorkflowParams {
   callbackToken: string;
   model: TranscriptionModel;
   zipPutUrl?: string;
+  stemPutUrls?: Record<string, string>;
+  preferredInstrument?: string;
 }
 
 export interface IGitHubDispatcher {

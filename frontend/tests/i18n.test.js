@@ -103,14 +103,14 @@ describe('Internationalization (i18n) Engine', () => {
     assert.strictEqual(t('modeSingleBadge', {}, 'en'), '~1–2 min');
     assert.strictEqual(t('modeSingleDesc', {}, 'en'), 'Extract Piano, Drums, or Vocals individually');
     assert.strictEqual(t('modeMulti', {}, 'en'), 'Full Multi-Track Band');
-    assert.strictEqual(t('modeMultiBadge', {}, 'en'), '~5–6 min');
-    assert.strictEqual(t('modeMultiDesc', {}, 'en'), 'Extracts Drums, Vocals, and Keys into a 3-track arrangement');
+    assert.strictEqual(t('modeMultiBadge', {}, 'en'), '~15–20s');
+    assert.strictEqual(t('modeMultiDesc', {}, 'en'), 'Extracts Drums, Vocals, and Keys with high-speed YourMT3 AI (~15–20s)');
     assert.strictEqual(t('instrumentPiano', {}, 'en'), 'Piano');
     assert.strictEqual(t('instrumentDrums', {}, 'en'), 'Drums');
     assert.strictEqual(t('instrumentVocals', {}, 'en'), 'Vocals');
-    assert.strictEqual(t('stageMultiDrums', {}, 'en'), 'Transcribing drum patterns & velocity...');
-    assert.strictEqual(t('stageMultiVocals', {}, 'en'), 'Extracting vocal melody contour...');
-    assert.strictEqual(t('stageMultiKeys', {}, 'en'), 'Analyzing harmonic accompaniment...');
+    assert.strictEqual(t('stageMultiDrums', {}, 'en'), 'Preprocessing & encoding audio (16 kHz)...');
+    assert.strictEqual(t('stageMultiVocals', {}, 'en'), 'YourMT3 high-speed neural transcription on GPU...');
+    assert.strictEqual(t('stageMultiKeys', {}, 'en'), 'Splitting and normalizing stems (Keys, Vocals, Drums)...');
     assert.strictEqual(t('stageMultiMerge', {}, 'en'), 'Assembling 3-track MIDI and stem archive...');
 
     // Check Turkish translations
@@ -118,14 +118,14 @@ describe('Internationalization (i18n) Engine', () => {
     assert.strictEqual(t('modeSingleBadge', {}, 'tr'), '~1–2 dk');
     assert.strictEqual(t('modeSingleDesc', {}, 'tr'), 'Piyano, Davul veya Vokal parçalarını tekil olarak çıkarın');
     assert.strictEqual(t('modeMulti', {}, 'tr'), 'Çok Kanallı Grup');
-    assert.strictEqual(t('modeMultiBadge', {}, 'tr'), '~5–6 dk');
-    assert.strictEqual(t('modeMultiDesc', {}, 'tr'), 'Davul, Vokal ve Klavyeyi 3 kanallı düzenleme olarak çıkarır');
+    assert.strictEqual(t('modeMultiBadge', {}, 'tr'), '~15–20 sn');
+    assert.strictEqual(t('modeMultiDesc', {}, 'tr'), 'YourMT3 yapay zekası ile Davul, Vokal ve Klavyeyi hızla ayrıştırır (~15–20 sn)');
     assert.strictEqual(t('instrumentPiano', {}, 'tr'), 'Piyano');
     assert.strictEqual(t('instrumentDrums', {}, 'tr'), 'Davul');
     assert.strictEqual(t('instrumentVocals', {}, 'tr'), 'Vokal');
-    assert.strictEqual(t('stageMultiDrums', {}, 'tr'), 'Davul vuruşları ve tuşe analiz ediliyor...');
-    assert.strictEqual(t('stageMultiVocals', {}, 'tr'), 'Vokal melodi çizgisi çıkarılıyor...');
-    assert.strictEqual(t('stageMultiKeys', {}, 'tr'), 'Armonik eşlik ve piyano partisi çözümleniyor...');
+    assert.strictEqual(t('stageMultiDrums', {}, 'tr'), 'Ses ön işleme ve kodlama (16 kHz)...');
+    assert.strictEqual(t('stageMultiVocals', {}, 'tr'), 'GPU üzerinde yüksek hızlı YourMT3 yapay zeka çıkarımı...');
+    assert.strictEqual(t('stageMultiKeys', {}, 'tr'), 'Kanallar ayrıştırılıyor (Klavye, Vokal, Davul)...');
     assert.strictEqual(t('stageMultiMerge', {}, 'tr'), '3 kanallı MIDI ve kanal arşivi birleştiriliyor...');
   });
 

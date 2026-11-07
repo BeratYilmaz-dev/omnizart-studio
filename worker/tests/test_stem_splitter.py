@@ -27,11 +27,11 @@ def _create_sample_multitrack_midi(path: Path) -> Path:
     bass.notes.append(pretty_midi.Note(velocity=90, pitch=40, start=1.0, end=2.0))
     pm.instruments.append(bass)
 
-    # 3. Synth Lead (GM 80 - should go to vocals/lead)
-    lead = pretty_midi.Instrument(program=80, is_drum=False, name="Lead Synth")
-    lead.notes.append(pretty_midi.Note(velocity=85, pitch=72, start=0.5, end=1.5))
-    lead.notes.append(pretty_midi.Note(velocity=85, pitch=74, start=1.5, end=2.5))
-    pm.instruments.append(lead)
+    # 3. Singing Voice (YourMT3 program 100 - should go to vocals)
+    vocal = pretty_midi.Instrument(program=100, is_drum=False, name="Singing Voice")
+    vocal.notes.append(pretty_midi.Note(velocity=85, pitch=72, start=0.5, end=1.5))
+    vocal.notes.append(pretty_midi.Note(velocity=85, pitch=74, start=1.5, end=2.5))
+    pm.instruments.append(vocal)
 
     # 4. Standard Drums (is_drum=True - should go to drums)
     drums = pretty_midi.Instrument(program=0, is_drum=True, name="Drums")
@@ -98,11 +98,15 @@ def test_split_and_normalize_stems_routing(tmp_path: Path):
 
 
 def test_split_and_normalize_stems_partial_missing_stem(tmp_path: Path):
-    """When a song only has piano (no drums, no vocals), it should still produce valid stems."""
+    """When a song only has piano, strings, and brass (instrumental), it should route all to keys and 0 to vocals."""
     pm = pretty_midi.PrettyMIDI()
     piano = pretty_midi.Instrument(program=0, is_drum=False, name="Acoustic Piano")
     piano.notes.append(pretty_midi.Note(velocity=100, pitch=60, start=0.0, end=1.0))
-    pm.instruments.append(piano)
+    strings = pretty_midi.Instrument(program=48, is_drum=False, name="String Ensemble 1")
+    strings.notes.append(pretty_midi.Note(velocity=90, pitch=67, start=0.0, end=1.0))
+    flute = pretty_midi.Instrument(program=73, is_drum=False, name="Flute")
+    flute.notes.append(pretty_midi.Note(velocity=85, pitch=72, start=0.5, end=1.5))
+    pm.instruments.extend([piano, strings, flute])
     raw_midi = tmp_path / "piano_only.mid"
     pm.write(str(raw_midi))
 
@@ -111,7 +115,7 @@ def test_split_and_normalize_stems_partial_missing_stem(tmp_path: Path):
 
     assert multitrack_mid.exists()
     assert stems_zip.exists()
-    assert stats["keys"]["totalNotes"] == 1
+    assert stats["keys"]["totalNotes"] == 3
     assert stats["vocals"]["totalNotes"] == 0
     assert stats["drums"]["totalNotes"] == 0
 

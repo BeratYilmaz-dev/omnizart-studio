@@ -60,12 +60,24 @@ export const translations = {
     modeSingleBadge: '~1–2 min',
     modeSingleDesc: 'Extract Piano, Drums, or Vocals individually',
     modeMulti: 'Full Multi-Track Band',
-    modeMultiBadge: '~5–6 min',
-    modeMultiDesc: 'Extracts Drums, Vocals, and Keys into a 3-track arrangement',
+    modeMultiBadge: '~15–20s',
+    modeMultiDesc: 'Extracts Drums, Vocals, and Keys with high-speed YourMT3 AI (~15–20s)',
     instrumentPiano: 'Piano',
     instrumentPianoV2: 'Piano V2',
     instrumentDrums: 'Drums',
     instrumentVocals: 'Vocals',
+
+    // Arrangement Instrument & Hybrid Engine
+    arrangementInstrumentLabel: 'Arrangement Timbre:',
+    instrument_piano_grand: 'Grand Piano',
+    instrument_guitar_acoustic: 'Acoustic Guitar',
+    instrument_violin_strings: 'Violin',
+    instrument_electric_piano: 'Electric Piano',
+    badge_studio_stems: 'Studio Stems',
+    badge_custom_edits: 'Custom Edits (Synth)',
+    badge_synth_audio: 'Synthetic Audio',
+    btn_reset_stems: 'Reset to Stems',
+    tip_reset_stems: 'Revert edits to original studio stems',
 
     // Transcribe Button
     btnTranscribe: 'Transcribe to MIDI',
@@ -78,9 +90,9 @@ export const translations = {
     stage3: 'Extracting acoustic harmonic spectra...',
     stage4: 'Inferring polyphonic notes and velocity...',
     stage5: 'Assembling MIDI tracks...',
-    stageMultiDrums: 'Transcribing drum patterns & velocity...',
-    stageMultiVocals: 'Extracting vocal melody contour...',
-    stageMultiKeys: 'Analyzing harmonic accompaniment...',
+    stageMultiDrums: 'Preprocessing & encoding audio (16 kHz)...',
+    stageMultiVocals: 'YourMT3 high-speed neural transcription on GPU...',
+    stageMultiKeys: 'Splitting and normalizing stems (Keys, Vocals, Drums)...',
     stageMultiMerge: 'Assembling 3-track MIDI and stem archive...',
 
     // Results Section
@@ -227,12 +239,24 @@ export const translations = {
     modeSingleBadge: '~1–2 dk',
     modeSingleDesc: 'Piyano, Davul veya Vokal parçalarını tekil olarak çıkarın',
     modeMulti: 'Çok Kanallı Grup',
-    modeMultiBadge: '~5–6 dk',
-    modeMultiDesc: 'Davul, Vokal ve Klavyeyi 3 kanallı düzenleme olarak çıkarır',
+    modeMultiBadge: '~15–20 sn',
+    modeMultiDesc: 'YourMT3 yapay zekası ile Davul, Vokal ve Klavyeyi hızla ayrıştırır (~15–20 sn)',
     instrumentPiano: 'Piyano',
     instrumentPianoV2: 'Piyano V2',
     instrumentDrums: 'Davul',
     instrumentVocals: 'Vokal',
+
+    // Arrangement Instrument & Hybrid Engine
+    arrangementInstrumentLabel: 'Düzenleme Tınısı:',
+    instrument_piano_grand: 'Kuyruklu Piyano',
+    instrument_guitar_acoustic: 'Akustik Gitar',
+    instrument_violin_strings: 'Keman',
+    instrument_electric_piano: 'Elektro Piyano',
+    badge_studio_stems: 'Stüdyo Kanalları',
+    badge_custom_edits: 'Özel Düzenleme (Sentetik)',
+    badge_synth_audio: 'Sentetik Ses',
+    btn_reset_stems: 'Stüdyo Sesine Sıfırla',
+    tip_reset_stems: 'Düzenlemeleri orijinal stüdyo sesine döndür',
 
     // Transcribe Button
     btnTranscribe: "MIDI'ye Dönüştür",
@@ -245,9 +269,9 @@ export const translations = {
     stage3: 'Akustik harmonik spektrum çıkarılıyor...',
     stage4: 'Çok sesli notalar ve hız algılanıyor...',
     stage5: 'MIDI kanalları birleştiriliyor...',
-    stageMultiDrums: 'Davul vuruşları ve tuşe analiz ediliyor...',
-    stageMultiVocals: 'Vokal melodi çizgisi çıkarılıyor...',
-    stageMultiKeys: 'Armonik eşlik ve piyano partisi çözümleniyor...',
+    stageMultiDrums: 'Ses ön işleme ve kodlama (16 kHz)...',
+    stageMultiVocals: 'GPU üzerinde yüksek hızlı YourMT3 yapay zeka çıkarımı...',
+    stageMultiKeys: 'Kanallar ayrıştırılıyor (Klavye, Vokal, Davul)...',
     stageMultiMerge: '3 kanallı MIDI ve kanal arşivi birleştiriliyor...',
 
     // Results Section

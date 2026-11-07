@@ -348,6 +348,62 @@ describe('Omnizart API Handler Tests', () => {
       assert.strictEqual(dispatch.model, 'PianoV2');
     });
 
+    it('generates stemPutUrls for MultiTrack job on uploaded notification', async () => {
+      const jobId = 'job-multitrack-stems';
+      await jobRepo.create({
+        id: jobId,
+        status: 'created',
+        model: 'MultiTrack',
+        audioFilename: 'ensemble.wav',
+        durationSec: 120,
+        sizeBytes: 8000000,
+        preferredInstrument: 'violin',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+
+      const res = await app.request(`/api/jobs/${jobId}/uploaded`, {
+        method: 'POST',
+      });
+      assert.strictEqual(res.status, 200);
+
+      const dispatches = dispatcher.getDispatches();
+      assert.strictEqual(dispatches.length, 1);
+      const d = dispatches[0];
+      assert.ok(d.stemPutUrls);
+      assert.ok(d.stemPutUrls.keys?.includes(`audio/${jobId}_keys.mp3`));
+      assert.ok(d.stemPutUrls.vocals?.includes(`audio/${jobId}_vocals.mp3`));
+      assert.ok(d.stemPutUrls.drums?.includes(`audio/${jobId}_drums.mp3`));
+      assert.strictEqual(d.preferredInstrument, 'violin');
+    });
+
+    it('generates single stemPutUrl for single-track job on uploaded notification', async () => {
+      const jobId = 'job-piano-single-stem';
+      await jobRepo.create({
+        id: jobId,
+        status: 'created',
+        model: 'Piano',
+        audioFilename: 'piano.wav',
+        durationSec: 60,
+        sizeBytes: 4000000,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+
+      const res = await app.request(`/api/jobs/${jobId}/uploaded`, {
+        method: 'POST',
+      });
+      assert.strictEqual(res.status, 200);
+
+      const dispatches = dispatcher.getDispatches();
+      assert.strictEqual(dispatches.length, 1);
+      const d = dispatches[0];
+      assert.ok(d.stemPutUrls);
+      assert.ok(d.stemPutUrls.keys?.includes(`audio/${jobId}_keys.mp3`));
+      assert.strictEqual(d.stemPutUrls.drums, undefined);
+      assert.strictEqual(d.stemPutUrls.vocals, undefined);
+    });
+
     it('returns HTTP 500 and marks job failed if dispatcher fails', async () => {
       dispatcher.shouldFail = true;
       dispatcher.failMessage = 'GitHub API rate limit exceeded';
@@ -487,6 +543,52 @@ describe('Omnizart API Handler Tests', () => {
       assert.strictEqual(body.stageMessage, 'Transcription complete');
       assert.ok(body.downloadMidiUrl?.includes('midi/job-life-done.mid'));
       assert.deepStrictEqual(body.midiStats, midiStats);
+    });
+
+    it('persists has_audio_stems and returns presigned stemAudioUrls on status done', async () => {
+      const jobId = 'job-audio-stems-done';
+      await jobRepo.create({
+        id: jobId,
+        status: 'created',
+        model: 'MultiTrack',
+        audioFilename: 'song.mp3',
+        durationSec: 100,
+        sizeBytes: 5000000,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+
+      // Runner reports done with hasAudioStems: true
+      const callbackRes = await app.request(
+        `/api/internal/jobs/${jobId}/callback`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${CF_CALLBACK_SECRET}`,
+          },
+          body: JSON.stringify({
+            status: 'done',
+            hasAudioStems: true,
+            midiStats: { totalNotes: 500 },
+          }),
+        },
+        { CF_CALLBACK_SECRET }
+      );
+      assert.strictEqual(callbackRes.status, 200);
+
+      // Verify repository updated
+      const savedJob = await jobRepo.findById(jobId);
+      assert.strictEqual(savedJob?.hasAudioStems, true);
+
+      // Verify GET /api/jobs/:id returns stemAudioUrls
+      const getRes = await app.request(`/api/jobs/${jobId}`);
+      assert.strictEqual(getRes.status, 200);
+      const data = (await getRes.json()) as JobStatusResponse;
+      assert.ok(data.stemAudioUrls);
+      assert.ok(data.stemAudioUrls.keys?.includes(`audio/${jobId}_keys.mp3`));
+      assert.ok(data.stemAudioUrls.vocals?.includes(`audio/${jobId}_vocals.mp3`));
+      assert.ok(data.stemAudioUrls.drums?.includes(`audio/${jobId}_drums.mp3`));
     });
 
     it('returns status, error, and stageMessage for failed job', async () => {

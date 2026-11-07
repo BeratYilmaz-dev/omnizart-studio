@@ -16,10 +16,16 @@ import {
 } from './api-client.js';
 
 import { PianoRoll, getNoteName } from './pianoroll.js';
-import { StudioSynth } from './synth.js';
+import { StudioSynth, AudioStemPlayer, AuditionSynth } from './synth.js';
 import { MetronomeEngine } from './modules/metronome.js';
 import { initI18n, initTheme, t } from './i18n.js';
 import { AnalysisUI } from './modules/analysis-ui.js';
+import {
+  shouldPlayStudioStems,
+  invalidateStemsOnEdit,
+  restoreStudioStems,
+  getPlaybackBadgeInfo,
+} from './app-helpers.js';
 
 function initApp() {
   // DOM Elements
@@ -42,7 +48,11 @@ function initApp() {
   const modeCardMulti = document.getElementById('modeCardMulti');
   const singleInstrumentSubpicker = document.getElementById('singleInstrumentSubpicker');
   const multiTrackHelper = document.getElementById('multiTrackHelper');
-  const modelPillBtns = document.querySelectorAll('.model-pill-btn');
+  const modelPillBtns = document.querySelectorAll('#singleInstrumentSubpicker .model-pill-btn');
+
+  // Upfront Arrangement Instrument Selector Deck
+  const arrangementInstrumentDeck = document.getElementById('arrangementInstrumentDeck');
+  const instrumentPillBtns = document.querySelectorAll('#instrumentPills .model-pill-btn');
 
   // Progress Elements
   const elapsedTimeEl = document.getElementById('elapsedTime');
@@ -68,6 +78,12 @@ function initApp() {
   const badgeKeysCount = document.getElementById('badgeKeysCount');
   const badgeDrumsCount = document.getElementById('badgeDrumsCount');
   const badgeVocalsCount = document.getElementById('badgeVocalsCount');
+  const keysInstrumentSelect = document.getElementById('keysInstrumentSelect');
+
+  // Hybrid Playback Status & Controls
+  const playbackModeBadge = document.getElementById('playbackModeBadge');
+  const playbackModeBadgeText = document.getElementById('playbackModeBadgeText');
+  const btnResetStems = document.getElementById('btnResetStems');
 
   const btnPlay = document.getElementById('btnPlay');
   const playBtnText = document.getElementById('playBtnText');
@@ -109,14 +125,38 @@ function initApp() {
   nativeAudio.preload = 'auto';
   const metronome = new MetronomeEngine({ bpm: 120, timeSignature: '4/4' });
   const synth = new StudioSynth();
-  const pianoRoll = new PianoRoll(canvas, { synth });
+  const audioStemPlayer = new AudioStemPlayer();
+  const auditionSynth = new AuditionSynth();
+  const pianoRoll = new PianoRoll(canvas, {
+    synth,
+    onKeyAudition: (pitch, vel) => {
+      auditionSynth.triggerAttackRelease(pitch, vel, 0.4, currentPreferredInstrument);
+    },
+    onNoteAudition: (pitch, vel, track) => {
+      if (track === 'keys') {
+        auditionSynth.triggerAttackRelease(pitch, vel, 0.45, currentPreferredInstrument);
+      } else {
+        synth.triggerNote(pitch, vel, 0.45);
+      }
+    },
+  });
   const analysisUI = new AnalysisUI({ apiEndpoint: `${getApiBaseUrl()}/api/analyze` });
 
   if (typeof window !== 'undefined') {
     window.pianoRoll = pianoRoll;
     window.studioSynth = synth;
+    window.audioStemPlayer = audioStemPlayer;
+    window.auditionSynth = auditionSynth;
     window.metronome = metronome;
   }
+
+  // Preload SoundFont engine core sample banks in the background
+  try {
+    synth.init();
+    if (synth.soundFontEngine && typeof synth.soundFontEngine.preload === 'function') {
+      synth.soundFontEngine.preload(['acoustic_grand_piano', 'standard_drum_kit']).catch(() => {});
+    }
+  } catch (_) {}
 
   // Toast Notification Helper
   function showToast(message, icon = 'fa-circle-check') {
@@ -138,6 +178,10 @@ function initApp() {
   let currentMode = 'single';
   let currentSingleModel = 'Piano';
   let currentModel = 'Piano';
+  let currentPreferredInstrument = 'piano';
+  let isScorePristine = true;
+  let originalTranscribedNotes = [];
+  let activeStemUrls = null;
   let currentNotes = [];
   let currentTrackDuration = 0;
   let timerInterval = null;
@@ -202,6 +246,18 @@ function initApp() {
       currentSingleModel = btn.dataset.model || 'Piano';
       if (currentMode === 'single') {
         currentModel = currentSingleModel;
+      }
+    });
+  });
+
+  // Upfront Arrangement Instrument Selector Deck Pills
+  instrumentPillBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      instrumentPillBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentPreferredInstrument = btn.dataset.instrument || 'piano';
+      if (keysInstrumentSelect) {
+        keysInstrumentSelect.value = currentPreferredInstrument;
       }
     });
   });
@@ -346,6 +402,7 @@ function initApp() {
         sizeBytes: currentFile.size,
         durationSec: Math.round(currentFile._duration || 60),
         model: currentModel,
+        preferredInstrument: currentPreferredInstrument,
         turnstileToken
       });
 
@@ -578,6 +635,45 @@ function initApp() {
   }
 
   // 5. Results Presentation
+  function updatePlaybackBadge() {
+    const hasStems = Boolean(activeStemUrls && audioStemPlayer.isLoaded());
+    const badgeInfo = getPlaybackBadgeInfo(isScorePristine, hasStems);
+
+    if (playbackModeBadge) {
+      playbackModeBadge.className = `badge ${badgeInfo.class}`;
+      const icon = playbackModeBadge.querySelector('i');
+      if (icon) icon.className = badgeInfo.icon;
+      if (playbackModeBadgeText) {
+        playbackModeBadgeText.setAttribute('data-i18n', badgeInfo.textKey);
+        playbackModeBadgeText.textContent = t(badgeInfo.textKey);
+      }
+    }
+
+    if (btnResetStems) {
+      btnResetStems.style.display = (!isScorePristine && activeStemUrls) ? 'inline-flex' : 'none';
+    }
+  }
+
+  function invalidateScore() {
+    if (!isScorePristine) return;
+    isScorePristine = false;
+    updatePlaybackBadge();
+
+    // If currently playing via audioStemPlayer, transition smoothly to synth
+    if (audioStemPlayer.isPlaying) {
+      const curTime = audioStemPlayer.getCurrentTime();
+      audioStemPlayer.stop();
+      if (playbackMode !== 'audio') {
+        synth.playNotes(currentNotes, curTime, (pos) => {
+          if (playbackMode === 'synth') {
+            pianoRoll.setPlayhead(pos);
+            updateTimeDisplay(pos, currentTrackDuration);
+          }
+        }, () => stopPlayback());
+      }
+    }
+  }
+
   function displayResults(jobResult, parsedMidi, midiBuffer) {
     uploadCard.style.display = 'none';
     progressCard.classList.remove('active');
@@ -586,7 +682,24 @@ function initApp() {
     if (mainEl) mainEl.classList.add('daw-wide-mode');
 
     currentNotes = parsedMidi.notes;
+    originalTranscribedNotes = (parsedMidi.notes || []).map((n) => ({ ...n }));
     currentTrackDuration = parsedMidi.duration;
+    isScorePristine = true;
+    activeStemUrls = jobResult.stemAudioUrls || null;
+
+    if (keysInstrumentSelect) {
+      keysInstrumentSelect.value = currentPreferredInstrument;
+    }
+
+    if (activeStemUrls) {
+      audioStemPlayer.loadStems(activeStemUrls).then(() => {
+        updatePlaybackBadge();
+      }).catch((err) => {
+        console.warn('Stem preload failed, fallback to synth:', err);
+        updatePlaybackBadge();
+      });
+    }
+    updatePlaybackBadge();
 
     // Populate track info
     const effectiveModel = jobResult.model || currentModel;
@@ -685,6 +798,12 @@ function initApp() {
 
     pianoRoll.setTrackState(trackMixerState);
     synth.setTrackState(trackMixerState);
+    audioStemPlayer.setTrackMute('keys', false);
+    audioStemPlayer.setTrackMute('drums', false);
+    audioStemPlayer.setTrackMute('vocals', false);
+    audioStemPlayer.setTrackSolo('keys', false);
+    audioStemPlayer.setTrackSolo('drums', false);
+    audioStemPlayer.setTrackSolo('vocals', false);
   }
 
   // Mixer Mute / Solo Buttons
@@ -703,6 +822,7 @@ function initApp() {
 
       pianoRoll.setTrackState(trackMixerState);
       synth.setTrackState(trackMixerState);
+      audioStemPlayer.setTrackMute(track, trackMixerState.muted[track]);
     });
   });
 
@@ -721,6 +841,7 @@ function initApp() {
 
       pianoRoll.setTrackState(trackMixerState);
       synth.setTrackState(trackMixerState);
+      audioStemPlayer.setTrackSolo(track, trackMixerState.soloed[track]);
     });
   });
 
@@ -728,15 +849,20 @@ function initApp() {
   function applyPlaybackModeVolumes() {
     const masterVol = parseFloat(volumeSlider ? volumeSlider.value : 0.8);
     if (playbackMode === 'synth') {
+      audioStemPlayer.setMuted(false);
+      audioStemPlayer.setVolume(masterVol);
       synth.setMuted(false);
       synth.setVolume(masterVol);
       nativeAudio.muted = true;
     } else if (playbackMode === 'audio') {
+      audioStemPlayer.setMuted(true);
       synth.setMuted(true);
       nativeAudio.muted = false;
       nativeAudio.volume = masterVol;
     } else {
       // 'mix'
+      audioStemPlayer.setMuted(false);
+      audioStemPlayer.setVolume(masterVol * 0.7);
       synth.setMuted(false);
       synth.setVolume(masterVol * 0.7);
       nativeAudio.muted = false;
@@ -745,9 +871,21 @@ function initApp() {
   }
 
   function startPlayback() {
-    if (!currentNotes.length) return;
+    if (!currentNotes.length && (!activeStemUrls || !audioStemPlayer.isLoaded())) {
+      showToast(t('errNoFile') || 'Please transcribe or load an audio file first', 'fa-circle-info');
+      return;
+    }
+
+    if (!currentTrackDuration || currentTrackDuration <= 0) {
+      if (audioStemPlayer.duration > 0) {
+        currentTrackDuration = audioStemPlayer.duration;
+      } else if (currentNotes.length > 0) {
+        currentTrackDuration = Math.max(...currentNotes.map((n) => n.end || (n.start + (n.duration || 0))));
+      }
+    }
+
     let startPos = pianoRoll.playheadTime || 0;
-    if (startPos >= currentTrackDuration - 0.1) {
+    if (currentTrackDuration > 0 && startPos >= currentTrackDuration - 0.1) {
       pianoRoll.setPlayhead(0);
       startPos = 0;
       updateTimeDisplay(0, currentTrackDuration);
@@ -755,20 +893,33 @@ function initApp() {
 
     applyPlaybackModeVolumes();
 
+    const useStems = shouldPlayStudioStems(Boolean(activeStemUrls), isScorePristine, audioStemPlayer.isLoaded());
+
     if (playbackMode !== 'synth' && nativeAudio.src) {
       nativeAudio.currentTime = startPos;
       nativeAudio.play().catch((e) => console.warn('Audio play error:', e));
     }
 
     if (playbackMode !== 'audio') {
-      synth.playNotes(currentNotes, startPos, (currentTime) => {
-        if (playbackMode === 'synth') {
-          pianoRoll.setPlayhead(currentTime);
-          updateTimeDisplay(currentTime, currentTrackDuration);
-        }
-      }, () => {
-        stopPlayback();
-      });
+      if (useStems) {
+        audioStemPlayer.play(startPos, (currentTime) => {
+          if (playbackMode === 'synth') {
+            pianoRoll.setPlayhead(currentTime);
+            updateTimeDisplay(currentTime, currentTrackDuration);
+          }
+        }, () => {
+          stopPlayback();
+        });
+      } else {
+        synth.playNotes(currentNotes, startPos, (currentTime) => {
+          if (playbackMode === 'synth') {
+            pianoRoll.setPlayhead(currentTime);
+            updateTimeDisplay(currentTime, currentTrackDuration);
+          }
+        }, () => {
+          stopPlayback();
+        });
+      }
     }
 
     if (syncAnimationFrame) {
@@ -776,15 +927,17 @@ function initApp() {
     }
 
     const syncLoop = () => {
-      if (!synth.isPlaying && (playbackMode === 'synth' || nativeAudio.paused)) return;
+      const isAnyPlaying = audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused);
+      if (!isAnyPlaying) return;
+
       const currentTime = (playbackMode !== 'synth' && !nativeAudio.paused)
         ? nativeAudio.currentTime
-        : synth.getCurrentTime();
+        : (audioStemPlayer.isPlaying ? audioStemPlayer.getCurrentTime() : synth.getCurrentTime());
 
       pianoRoll.setPlayhead(currentTime);
       updateTimeDisplay(currentTime, currentTrackDuration);
 
-      if (currentTime >= currentTrackDuration) {
+      if (currentTrackDuration > 0 && currentTime >= currentTrackDuration) {
         stopPlayback();
         return;
       }
@@ -798,6 +951,7 @@ function initApp() {
   }
 
   function pausePlayback() {
+    audioStemPlayer.pause();
     synth.pause();
     try { nativeAudio.pause(); } catch (_) {}
     if (syncAnimationFrame) {
@@ -810,6 +964,7 @@ function initApp() {
   }
 
   function stopPlayback() {
+    audioStemPlayer.stop();
     synth.stop();
     try {
       nativeAudio.pause();
@@ -825,7 +980,7 @@ function initApp() {
   }
 
   btnPlay.addEventListener('click', () => {
-    if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+    if (audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
       pausePlayback();
     } else {
       startPlayback();
@@ -849,24 +1004,41 @@ function initApp() {
   });
 
   pianoRoll.onSeekCallback = (timeSec) => {
-    timeSec = Math.max(0, Math.min(currentTrackDuration, timeSec));
+    const totalDur = currentTrackDuration || audioStemPlayer.duration || 10;
+    timeSec = Math.max(0, Math.min(totalDur, timeSec));
     pianoRoll.setPlayhead(timeSec);
     try { nativeAudio.currentTime = timeSec; } catch (_) {}
-    updateTimeDisplay(timeSec, currentTrackDuration);
-    if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+    updateTimeDisplay(timeSec, totalDur);
+
+    const isAnyPlaying = audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused);
+    if (isAnyPlaying) {
+      audioStemPlayer.stop();
       synth.stop();
       if (playbackMode !== 'synth' && nativeAudio.src) {
         nativeAudio.currentTime = timeSec;
         nativeAudio.play().catch(() => {});
       }
       if (playbackMode !== 'audio') {
-        synth.playNotes(currentNotes, timeSec, (pos) => {
-          if (playbackMode === 'synth') {
-            pianoRoll.setPlayhead(pos);
-            updateTimeDisplay(pos, currentTrackDuration);
-          }
-        }, () => stopPlayback());
+        const useStems = shouldPlayStudioStems(Boolean(activeStemUrls), isScorePristine, audioStemPlayer.isLoaded());
+        if (useStems) {
+          audioStemPlayer.play(timeSec, (pos) => {
+            if (playbackMode === 'synth') {
+              pianoRoll.setPlayhead(pos);
+              updateTimeDisplay(pos, totalDur);
+            }
+          }, () => stopPlayback());
+        } else {
+          synth.playNotes(currentNotes, timeSec, (pos) => {
+            if (playbackMode === 'synth') {
+              pianoRoll.setPlayhead(pos);
+              updateTimeDisplay(pos, totalDur);
+            }
+          }, () => stopPlayback());
+        }
       }
+    } else {
+      audioStemPlayer.seek(timeSec);
+      synth.pauseOffset = timeSec;
     }
   };
 
@@ -954,6 +1126,7 @@ function initApp() {
   if (synthSelect) {
     synthSelect.addEventListener('change', () => {
       synth.setPreset(synthSelect.value);
+      currentPreferredInstrument = synthSelect.value;
       const label = synthSelect.options[synthSelect.selectedIndex]?.text || synthSelect.value;
       showToast(label, 'fa-sliders');
     });
@@ -980,6 +1153,7 @@ function initApp() {
       const result = pianoRoll.quantize(val);
       if (result && result.success) {
         currentNotes = pianoRoll.notes;
+        invalidateScore();
         const msg = result.snappedCount > 0
           ? `${result.snappedCount} / ${result.totalCount} -> 1/${result.division}`
           : `1/${result.division}`;
@@ -993,6 +1167,7 @@ function initApp() {
     btnUndoNotes.addEventListener('click', () => {
       if (pianoRoll.undo()) {
         currentNotes = pianoRoll.notes;
+        invalidateScore();
         showToast(t('tool_undo'), 'fa-rotate-left');
         btnUndoNotes.disabled = !pianoRoll.canUndo();
       }
@@ -1004,6 +1179,7 @@ function initApp() {
       const deleted = pianoRoll.deleteSelectedNote();
       if (deleted) {
         currentNotes = pianoRoll.notes;
+        invalidateScore();
         showToast(t('btn_delete'), 'fa-trash-can');
         btnDeleteNote.disabled = true;
         if (btnDeleteLabel) btnDeleteLabel.textContent = t('btn_delete');
@@ -1023,6 +1199,7 @@ function initApp() {
 
   pianoRoll.onNotesChangeCallback = (notes) => {
     currentNotes = notes;
+    invalidateScore();
     if (statNotesCount) statNotesCount.textContent = notes.length;
     if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
   };
@@ -1039,6 +1216,7 @@ function initApp() {
         if (!currentNotes.length) return;
         pianoRoll.transpose(semi);
         currentNotes = pianoRoll.notes;
+        invalidateScore();
         showToast(`${semi > 0 ? '+' : ''}${semi} (${label})`, semi > 0 ? 'fa-chevron-up' : 'fa-chevron-down');
         if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
       });
@@ -1071,9 +1249,62 @@ function initApp() {
         stopPlayback();
         pianoRoll.clear();
         currentNotes = [];
+        invalidateScore();
         if (statNotesCount) statNotesCount.textContent = '0';
         showToast(t('tip_clear_canvas'), 'fa-rotate-right');
         if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
+      }
+    });
+  }
+
+  // Live Keys Timbre Selector in Mixer Strip
+  if (keysInstrumentSelect) {
+    keysInstrumentSelect.addEventListener('change', (e) => {
+      currentPreferredInstrument = e.target.value;
+      if (synthSelect) {
+        synth.setPreset(currentPreferredInstrument);
+      }
+      if (activeStemUrls && isScorePristine) {
+        invalidateScore();
+      }
+      const selectedOption = keysInstrumentSelect.options[keysInstrumentSelect.selectedIndex];
+      const instName = selectedOption ? selectedOption.textContent : e.target.value;
+      showToast(`${t('badge_custom_edits')} (${instName})`, 'fa-sliders');
+    });
+  }
+
+  // Reset to Pristine Studio Stems
+  if (btnResetStems) {
+    btnResetStems.addEventListener('click', () => {
+      if (!originalTranscribedNotes.length) return;
+      currentNotes = originalTranscribedNotes.map((n) => ({ ...n }));
+      const tracksObj = {
+        keys: currentNotes.filter((n) => n.track === 'keys'),
+        vocals: currentNotes.filter((n) => n.track === 'vocals'),
+        drums: currentNotes.filter((n) => n.track === 'drums'),
+      };
+      pianoRoll.setNotes(
+        currentNotes,
+        currentTrackDuration,
+        pianoRoll.minPitch,
+        pianoRoll.maxPitch,
+        tracksObj
+      );
+      isScorePristine = true;
+      updatePlaybackBadge();
+      showToast(t('badge_studio_stems'), 'fa-compact-disc');
+
+      if (synth.isPlaying) {
+        const curTime = synth.getCurrentTime();
+        synth.stop();
+        if (shouldPlayStudioStems(Boolean(activeStemUrls), isScorePristine, audioStemPlayer.isLoaded()) && playbackMode !== 'audio') {
+          audioStemPlayer.play(curTime, (pos) => {
+            if (playbackMode === 'synth') {
+              pianoRoll.setPlayhead(pos);
+              updateTimeDisplay(pos, currentTrackDuration);
+            }
+          }, () => stopPlayback());
+        }
       }
     });
   }
@@ -1083,7 +1314,7 @@ function initApp() {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
     if (e.code === 'Space' && resultsCard.classList.contains('active')) {
       e.preventDefault();
-      if (synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+      if (audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
         pausePlayback();
       } else {
         startPlayback();
@@ -1104,6 +1335,11 @@ function initApp() {
   // 7. Transcribe Another Track / Reset
   btnReset.addEventListener('click', () => {
     stopPlayback();
+    audioStemPlayer.stop();
+    activeStemUrls = null;
+    isScorePristine = true;
+    originalTranscribedNotes = [];
+    updatePlaybackBadge();
     resetMixerState();
     analysisUI.disableSession();
     if (trackMixerStrip) trackMixerStrip.style.display = 'none';

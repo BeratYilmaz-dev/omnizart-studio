@@ -27,6 +27,21 @@ export const ALLOWED_JOB_STATUSES = [
 ] as const;
 export type JobStatus = typeof ALLOWED_JOB_STATUSES[number];
 
+export const ALLOWED_INSTRUMENTS = [
+  'piano',
+  'guitar',
+  'violin',
+  'electric_piano',
+  'sax'
+] as const;
+export type PreferredInstrument = typeof ALLOWED_INSTRUMENTS[number];
+
+export interface StemAudioUrls {
+  keys?: string;
+  vocals?: string;
+  drums?: string;
+}
+
 export const ALLOWED_CALLBACK_STATUSES = ['running', 'done', 'failed'] as const;
 export type CallbackStatus = typeof ALLOWED_CALLBACK_STATUSES[number];
 
@@ -51,6 +66,8 @@ export interface JobRecord {
   durationSec: number;
   sizeBytes: number;
   trackMode?: 'single' | 'multitrack';
+  hasAudioStems?: boolean;
+  preferredInstrument?: string;
   downloadZipUrl?: string | null;
   multiTrackStats?: MultiTrackStats | null;
   stageMessage?: string;
@@ -67,6 +84,7 @@ export interface CreateJobRequest {
   durationSec: number;
   model: TranscriptionModel;
   turnstileToken: string;
+  preferredInstrument?: string;
 }
 
 export interface CreateJobResponse {
@@ -82,8 +100,11 @@ export interface JobStatusResponse {
   stageMessage: string;
   progressPercent?: number;
   trackMode?: 'single' | 'multitrack';
+  hasAudioStems?: boolean;
+  preferredInstrument?: string;
   downloadMidiUrl?: string;
   downloadZipUrl?: string | null;
+  stemAudioUrls?: StemAudioUrls;
   midiStats?: MidiStats;
   multiTrackStats?: MultiTrackStats | null;
   error?: string;
@@ -96,6 +117,7 @@ export interface CallbackPayload {
   error?: string;
   midiStats?: MidiStats;
   downloadZipUrl?: string;
+  hasAudioStems?: boolean;
   multiTrackStats?: MultiTrackStats;
   trackMode?: 'single' | 'multitrack';
   stageMessage?: string;

@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   duration_sec REAL NOT NULL,
   size_bytes INTEGER NOT NULL,
   track_mode TEXT,
+  has_audio_stems INTEGER DEFAULT 0,
+  preferred_instrument TEXT DEFAULT 'piano',
   error_message TEXT,
   midi_stats_json TEXT,
   multi_track_stats_json TEXT,

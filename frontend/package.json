@@ -4,7 +4,7 @@
   "description": "Omnizart Studio Static Frontend with Piano Roll & Audio Synthesis",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/client.test.js tests/i18n.test.js tests/pianoroll.test.js tests/analysis-ui.test.js"
+    "test": "node --test tests/**/*.test.js"
   },
   "keywords": [
     "omnizart",

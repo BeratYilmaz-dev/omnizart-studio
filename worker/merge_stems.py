@@ -7,14 +7,29 @@ per-stem MIDI metrics.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
+import shutil
+import subprocess
 from typing import Any, Dict, Optional, Tuple
 import zipfile
 
 import pretty_midi
 
 from transcribe_job import extract_midi_metrics
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SOUNDFONT = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
+
+INSTRUMENT_PROGRAM_MAP: Dict[str, int] = {
+    "piano": 0,
+    "guitar": 25,
+    "violin": 40,
+    "electric_piano": 4,
+    "sax": 65,
+}
 
 STEM_CONFIG = (
     {
@@ -192,6 +207,20 @@ def merge_stems(
     return multitrack_path, zip_path, multi_track_stats
 
 
+VOCAL_PROGRAMS = {52, 53, 54, 85, 91, 100, 101}
+VOCAL_KEYWORDS = ("sing", "vocal", "voice", "choir")
+
+
+def _is_vocal_instrument(inst: pretty_midi.Instrument) -> bool:
+    """Return True only if the instrument represents singing vocals or choir."""
+    if inst.is_drum:
+        return False
+    if inst.program in VOCAL_PROGRAMS:
+        return True
+    inst_name = (inst.name or "").lower()
+    return any(kw in inst_name for kw in VOCAL_KEYWORDS)
+
+
 def split_and_normalize_stems(
     raw_midi_path: Path,
     output_dir: Path,
@@ -200,8 +229,8 @@ def split_and_normalize_stems(
 
     Routes instruments into:
     - drums: is_drum==True or percussion
-    - keys: GM 0-39 (Piano, Keys, Organ, Guitar, Bass) and GM 101-127
-    - vocals: GM 40-100 (Strings, Ensemble, Brass, Reed, Pipe, Synth Lead, Vocal Lead)
+    - vocals: YourMT3 Singing Voice (programs 100, 101) and GM Vocal/Choir (52-54, 85, 91)
+    - keys: All other pitched instruments (Piano, Keys, Organ, Guitar, Bass, Strings, Brass, Reed, Pipe, Synths)
 
     Writes:
     - {output_dir}/keys.mid
@@ -244,6 +273,7 @@ def split_and_normalize_stems(
     total_notes_found = 0
 
     for src_inst in raw_pm.instruments:
+        is_vocal = _is_vocal_instrument(src_inst)
         for n in src_inst.notes:
             total_notes_found += 1
             copied_note = pretty_midi.Note(
@@ -255,10 +285,10 @@ def split_and_normalize_stems(
             # Routing logic:
             if src_inst.is_drum:
                 drums_inst.notes.append(copied_note)
-            elif 40 <= src_inst.program <= 100:
+            elif is_vocal:
                 vocals_inst.notes.append(copied_note)
             else:
-                # GM 0-39 (Piano, Keys, Organ, Guitar, Bass) or other accompaniment
+                # All non-vocal pitched instruments (Piano, Keys, Guitar, Bass, Strings, Brass, Winds, Synths)
                 keys_inst.notes.append(copied_note)
 
     if total_notes_found == 0:
@@ -287,3 +317,164 @@ def split_and_normalize_stems(
         "drums": drums_path,
     }
     return merge_stems(stem_files, out_dir)
+
+
+def render_midi_to_audio(
+    midi_path: Path,
+    output_mp3: Path,
+    soundfont: Optional[Path] = None,
+    program: Optional[int] = None,
+) -> Optional[Path]:
+    """Render a single MIDI file to MP3 audio using FluidSynth and FFmpeg.
+
+    Args:
+        midi_path: Path to input MIDI file.
+        output_mp3: Destination path for rendered MP3.
+        soundfont: Path to SoundFont sf2 file (defaults to FluidR3_GM.sf2).
+        program: Optional GM Program number to override on all non-percussion instruments.
+
+    Returns:
+        Path to output_mp3 if successful, or None if rendering failed or prerequisites are missing.
+    """
+    midi_p = Path(midi_path).resolve()
+    out_mp3 = Path(output_mp3).resolve()
+    sf2_p = Path(soundfont if soundfont is not None else DEFAULT_SOUNDFONT).resolve()
+
+    if not midi_p.exists() or midi_p.stat().st_size == 0:
+        logger.warning(f"MIDI file missing or empty: {midi_p}")
+        return None
+
+    if not shutil.which("fluidsynth"):
+        logger.warning("fluidsynth executable not found on system PATH")
+        return None
+
+    if not sf2_p.exists():
+        logger.warning(f"SoundFont file not found: {sf2_p}")
+        return None
+
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    wav_path = out_mp3.with_suffix(".wav")
+    render_input = midi_p
+    temp_midi: Optional[Path] = None
+
+    try:
+        if program is not None:
+            try:
+                pm = pretty_midi.PrettyMIDI(str(midi_p))
+                for inst in pm.instruments:
+                    if not inst.is_drum:
+                        inst.program = program
+                temp_midi = out_mp3.parent / f"_prog_{program}_{midi_p.name}"
+                pm.write(str(temp_midi))
+                render_input = temp_midi
+            except Exception as e:
+                logger.warning(f"Failed to adjust MIDI program to {program}: {e}")
+                render_input = midi_p
+
+        # 1. Render MIDI to 44.1kHz WAV via FluidSynth
+        fluidsynth_cmd = [
+            "fluidsynth",
+            "-ni",
+            "-F",
+            str(wav_path),
+            str(sf2_p),
+            str(render_input),
+            "-r",
+            "44100",
+        ]
+        subprocess.run(
+            fluidsynth_cmd,
+            timeout=15,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        if not wav_path.exists() or wav_path.stat().st_size == 0:
+            logger.warning(f"FluidSynth failed to generate WAV at {wav_path}")
+            return None
+
+        # 2. Convert WAV to 192k MP3 via FFmpeg
+        ffmpeg_cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(wav_path),
+            "-codec:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            str(out_mp3),
+        ]
+        subprocess.run(
+            ffmpeg_cmd,
+            timeout=10,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        if out_mp3.exists() and out_mp3.stat().st_size > 0:
+            return out_mp3
+        return None
+
+    except subprocess.TimeoutExpired as e:
+        logger.warning(f"Audio rendering timed out: {e}")
+        return None
+    except Exception as e:
+        logger.warning(f"Audio rendering error: {e}")
+        return None
+    finally:
+        if temp_midi and temp_midi.exists():
+            try:
+                temp_midi.unlink()
+            except OSError:
+                pass
+        if wav_path.exists():
+            try:
+                wav_path.unlink()
+            except OSError:
+                pass
+
+
+def render_all_stems(
+    stem_files: Dict[str, Path],
+    output_dir: Path,
+    preferred_instrument: str = "piano",
+    soundfont: Optional[Path] = None,
+) -> Dict[str, Path]:
+    """Render all available MIDI stems to MP3 audio files.
+
+    Args:
+        stem_files: Dict of stem name ('keys', 'drums', 'vocals') to MIDI Path.
+        output_dir: Destination directory for MP3 files.
+        preferred_instrument: Chosen instrument timbre for keys stem ('piano', 'guitar', 'violin', 'electric_piano', 'sax').
+        soundfont: Path to SoundFont sf2 file.
+
+    Returns:
+        Dict mapping stem names to generated MP3 Paths.
+    """
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    prog = INSTRUMENT_PROGRAM_MAP.get((preferred_instrument or "piano").lower(), 0)
+    rendered: Dict[str, Path] = {}
+
+    for stem_name, midi_file in stem_files.items():
+        if not midi_file or not Path(midi_file).exists():
+            continue
+        stem_path = Path(midi_file)
+        out_mp3 = out_dir / f"{stem_name}.mp3"
+        stem_prog = prog if stem_name == "keys" else None
+
+        result = render_midi_to_audio(
+            stem_path,
+            out_mp3,
+            soundfont=soundfont,
+            program=stem_prog,
+        )
+        if result and result.exists():
+            rendered[stem_name] = result
+
+    return rendered
+

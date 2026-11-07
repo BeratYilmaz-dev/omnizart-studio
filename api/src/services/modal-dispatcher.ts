@@ -34,6 +34,10 @@ export class ModalDispatcher implements IGitHubDispatcher {
       callback_url: params.callbackUrl,
       callback_token: params.callbackToken,
       model: params.model,
+      stem_put_urls: params.stemPutUrls,
+      stemPutUrls: params.stemPutUrls,
+      preferred_instrument: params.preferredInstrument || 'piano',
+      preferredInstrument: params.preferredInstrument || 'piano',
     };
 
     const res = await this.fetchFn(this.webhookUrl, {
