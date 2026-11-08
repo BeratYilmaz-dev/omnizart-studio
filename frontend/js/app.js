@@ -141,6 +141,12 @@ function initApp() {
   const chordProgressionStrip = document.getElementById('chordProgressionStrip');
   const chordProgressionTrack = document.getElementById('chordProgressionTrack');
 
+  // Interactive Playback Scrubber Elements
+  const playbackScrubberContainer = document.getElementById('playbackScrubberContainer');
+  const playbackScrubberTrack = document.getElementById('playbackScrubberTrack');
+  const playbackScrubberFill = document.getElementById('playbackScrubberFill');
+  const playbackScrubberHandle = document.getElementById('playbackScrubberHandle');
+
   // A/B Crossfader Elements
   const crossfaderContainer = document.getElementById('crossfaderContainer');
   const crossfaderSlider = document.getElementById('crossfaderSlider');
@@ -211,6 +217,7 @@ function initApp() {
   let playbackMode = 'synth'; // 'synth' | 'audio' | 'mix'
   let syncAnimationFrame = null;
   let timerStartSeconds = 0;
+  let currentBpm = 120;
 
   let activeView = 'pianoroll';
   let activeMusicxmlUrl = null;
@@ -224,15 +231,23 @@ function initApp() {
       if (tabSheetMusic) tabSheetMusic.classList.remove('active');
       if (pianoRollViewport) pianoRollViewport.style.display = 'block';
       if (sheetMusicViewport) sheetMusicViewport.style.display = 'none';
-      if (chordProgressionStrip && currentNotes.length > 0) chordProgressionStrip.style.display = 'flex';
+      if (chordProgressionStrip && currentNotes.length > 0 && chordProgressionTrack && chordProgressionTrack.children.length > 0) {
+        chordProgressionStrip.style.display = 'flex';
+      }
     } else if (view === 'sheetmusic') {
       if (tabPianoRoll) tabPianoRoll.classList.remove('active');
       if (tabSheetMusic) tabSheetMusic.classList.add('active');
       if (pianoRollViewport) pianoRollViewport.style.display = 'none';
       if (sheetMusicViewport) sheetMusicViewport.style.display = 'block';
-      if (chordProgressionStrip) chordProgressionStrip.style.display = 'none';
-      if (sheetViewer && !sheetViewer.isLoaded && activeMusicxmlUrl) {
-        sheetViewer.loadScore(activeMusicxmlUrl);
+      if (chordProgressionStrip && currentNotes.length > 0 && chordProgressionTrack && chordProgressionTrack.children.length > 0) {
+        chordProgressionStrip.style.display = 'flex';
+      }
+      if (sheetViewer) {
+        if (!sheetViewer.isLoaded && activeMusicxmlUrl) {
+          sheetViewer.loadScore(activeMusicxmlUrl);
+        } else if (sheetViewer.isLoaded) {
+          requestAnimationFrame(() => sheetViewer.render());
+        }
       }
     }
   }
@@ -757,6 +772,57 @@ function initApp() {
     }
   }
 
+  function updateChordProgression(notes, options = {}) {
+    if (!chordProgressionTrack) return;
+    try {
+      const bpm = options.bpm || currentBpm || 120;
+      const duration = options.duration || currentTrackDuration || 0;
+      const chords = analyzeChords(notes, { bpm, duration });
+      chordProgressionTrack.innerHTML = '';
+      if (chords && chords.length > 0) {
+        for (const c of chords) {
+          const b = document.createElement('div');
+          b.className = 'chord-badge';
+          b.dataset.startTime = c.startTime;
+          b.dataset.endTime = c.endTime;
+          b.dataset.measure = c.measure;
+          b.title = `m.${c.measure}: ${c.symbol} (${c.startTime.toFixed(1)}s - ${c.endTime.toFixed(1)}s)`;
+          b.innerHTML = `<span class="chord-symbol">${c.symbol}</span><span class="chord-measure">m.${c.measure}</span>`;
+          b.addEventListener('click', () => {
+            seekPlayback(c.startTime);
+          });
+          chordProgressionTrack.appendChild(b);
+        }
+        if (chordProgressionStrip) {
+          chordProgressionStrip.style.display = 'flex';
+        }
+      } else if (chordProgressionStrip) {
+        chordProgressionStrip.style.display = 'none';
+      }
+    } catch (chordErr) {
+      console.warn('Chord analysis failed:', chordErr);
+    }
+  }
+
+  function scrollActiveChordIntoView(badge) {
+    if (!chordProgressionStrip || !badge) return;
+    const stripRect = chordProgressionStrip.getBoundingClientRect();
+    const badgeRect = badge.getBoundingClientRect();
+    const currentScroll = chordProgressionStrip.scrollLeft;
+    const relativeLeft = badgeRect.left - stripRect.left + currentScroll;
+    const targetScroll = relativeLeft - (chordProgressionStrip.clientWidth / 2) + (badgeRect.width / 2);
+    chordProgressionStrip.scrollTo({ left: Math.max(0, targetScroll), behavior: 'smooth' });
+  }
+
+  if (chordProgressionStrip) {
+    chordProgressionStrip.addEventListener('wheel', (e) => {
+      if (e.deltaY !== 0) {
+        e.preventDefault();
+        chordProgressionStrip.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+  }
+
   function displayResults(jobResult, parsedMidi, midiBuffer) {
     uploadCard.style.display = 'none';
     progressCard.classList.remove('active');
@@ -831,28 +897,19 @@ function initApp() {
     // Harmonic & Beat Grid Analysis
     try {
       const tempoMap = extractTempoMap(parsedMidi.notes);
-      if (tempoMap.bpm && transportBpm && transportBpm.value === '120') {
-        transportBpm.value = tempoMap.bpm;
-        currentBpm = tempoMap.bpm;
-        metronome.setBpm(tempoMap.bpm);
-      }
-      const chords = analyzeChords(parsedMidi.notes, { bpm: currentBpm });
-      if (chordProgressionTrack && chords.length > 0) {
-        chordProgressionTrack.innerHTML = '';
-        for (const c of chords) {
-          const b = document.createElement('div');
-          b.className = 'chord-badge';
-          b.dataset.startTime = c.startTime;
-          b.dataset.endTime = c.endTime;
-          b.dataset.measure = c.measure;
-          b.innerHTML = `<span class="chord-symbol">${c.symbol}</span><span class="chord-measure">m.${c.measure}</span>`;
-          b.addEventListener('click', () => {
-            seekPlayback(c.startTime);
-          });
-          chordProgressionTrack.appendChild(b);
+      let songBpm = (tempoMap && tempoMap.bpm) ? tempoMap.bpm : 120;
+      if (transportBpm) {
+        if (transportBpm.value === '120' && tempoMap && tempoMap.bpm) {
+          transportBpm.value = tempoMap.bpm;
+          songBpm = tempoMap.bpm;
+        } else if (transportBpm.value) {
+          songBpm = parseInt(transportBpm.value, 10) || songBpm;
         }
-        if (chordProgressionStrip) chordProgressionStrip.style.display = 'flex';
       }
+      currentBpm = songBpm;
+      if (metronome) metronome.setBpm(songBpm);
+
+      updateChordProgression(parsedMidi.notes, { bpm: songBpm, duration: parsedMidi.duration });
     } catch (chordErr) {
       console.warn('Chord analysis failed:', chordErr);
     }
@@ -1182,6 +1239,7 @@ function initApp() {
 
       pianoRoll.setPlayhead(currentTime);
       updateTimeDisplay(currentTime, currentTrackDuration);
+      updatePlaybackProgressBar(currentTime, currentTrackDuration);
 
       // Sync active chord badge in progression strip
       if (chordProgressionTrack && chordProgressionTrack.children.length > 0) {
@@ -1189,7 +1247,10 @@ function initApp() {
           const start = parseFloat(badge.dataset.startTime || '0');
           const end = parseFloat(badge.dataset.endTime || '0');
           if (currentTime >= start && currentTime < end) {
-            badge.classList.add('active');
+            if (!badge.classList.contains('active')) {
+              badge.classList.add('active');
+              scrollActiveChordIntoView(badge);
+            }
           } else {
             badge.classList.remove('active');
           }
@@ -1198,7 +1259,7 @@ function initApp() {
 
       // Sync sheet music score cursor
       if (sheetViewer && sheetViewer.isLoaded) {
-        sheetViewer.syncCursor(currentTime, currentTrackDuration);
+        sheetViewer.syncCursor(currentTime, currentTrackDuration, { bpm: currentBpm });
       }
 
       if (currentTrackDuration > 0 && currentTime >= currentTrackDuration) {
@@ -1212,6 +1273,16 @@ function initApp() {
     btnPlay.classList.add('primary');
     btnPlay.querySelector('i').className = 'fa-solid fa-pause';
     playBtnText.textContent = t('pause');
+  }
+
+  function updatePlaybackProgressBar(timeSec, totalDuration) {
+    if (!playbackScrubberFill) return;
+    const dur = totalDuration > 0 ? totalDuration : (currentTrackDuration || 1);
+    const pct = Math.max(0, Math.min(100, (timeSec / dur) * 100));
+    playbackScrubberFill.style.width = `${pct}%`;
+    if (playbackScrubberHandle) {
+      playbackScrubberHandle.style.left = `${pct}%`;
+    }
   }
 
   function pausePlayback() {
@@ -1241,38 +1312,38 @@ function initApp() {
     btnPlay.classList.remove('primary');
     btnPlay.querySelector('i').className = 'fa-solid fa-play';
     playBtnText.textContent = t('play');
-  }
-
-  btnPlay.addEventListener('click', () => {
-    if (audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
-      pausePlayback();
-    } else {
-      startPlayback();
+    updatePlaybackProgressBar(0, currentTrackDuration);
+    if (sheetViewer && sheetViewer.isLoaded) {
+      sheetViewer.syncCursor(0, currentTrackDuration, { bpm: currentBpm });
     }
-  });
-
-  if (btnStop) {
-    btnStop.addEventListener('click', () => {
-      stopPlayback();
-      pianoRoll.setPlayhead(0);
-      try { nativeAudio.currentTime = 0; } catch (_) {}
-      updateTimeDisplay(0, currentTrackDuration);
-    });
   }
 
-  btnRewind.addEventListener('click', () => {
-    stopPlayback();
-    pianoRoll.setPlayhead(0);
-    try { nativeAudio.currentTime = 0; } catch (_) {}
-    updateTimeDisplay(0, currentTrackDuration);
-  });
-
-  pianoRoll.onSeekCallback = (timeSec) => {
+  function seekPlayback(timeSec) {
     const totalDur = currentTrackDuration || audioStemPlayer.duration || 10;
     timeSec = Math.max(0, Math.min(totalDur, timeSec));
     pianoRoll.setPlayhead(timeSec);
     try { nativeAudio.currentTime = timeSec; } catch (_) {}
     updateTimeDisplay(timeSec, totalDur);
+    updatePlaybackProgressBar(timeSec, totalDur);
+
+    // Sync active chord badge in progression strip
+    if (chordProgressionTrack && chordProgressionTrack.children.length > 0) {
+      for (const badge of chordProgressionTrack.children) {
+        const start = parseFloat(badge.dataset.startTime || '0');
+        const end = parseFloat(badge.dataset.endTime || '0');
+        if (timeSec >= start && timeSec < end) {
+          badge.classList.add('active');
+          scrollActiveChordIntoView(badge);
+        } else {
+          badge.classList.remove('active');
+        }
+      }
+    }
+
+    // Sync sheet music score cursor
+    if (sheetViewer && sheetViewer.isLoaded) {
+      sheetViewer.syncCursor(timeSec, totalDur, { bpm: currentBpm });
+    }
 
     const isAnyPlaying = audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused);
     if (isAnyPlaying) {
@@ -1297,6 +1368,7 @@ function initApp() {
             if (playbackMode === 'synth') {
               pianoRoll.setPlayhead(pos);
               updateTimeDisplay(pos, totalDur);
+              updatePlaybackProgressBar(pos, totalDur);
             }
           }, () => {
             synth.stop();
@@ -1307,6 +1379,7 @@ function initApp() {
             if (playbackMode === 'synth') {
               pianoRoll.setPlayhead(pos);
               updateTimeDisplay(pos, totalDur);
+              updatePlaybackProgressBar(pos, totalDur);
             }
           }, () => stopPlayback());
         }
@@ -1315,7 +1388,76 @@ function initApp() {
       audioStemPlayer.seek(timeSec);
       synth.pauseOffset = timeSec;
     }
-  };
+  }
+
+  btnPlay.addEventListener('click', () => {
+    if (audioStemPlayer.isPlaying || synth.isPlaying || (playbackMode !== 'synth' && !nativeAudio.paused)) {
+      pausePlayback();
+    } else {
+      startPlayback();
+    }
+  });
+
+  if (btnStop) {
+    btnStop.addEventListener('click', () => {
+      stopPlayback();
+      pianoRoll.setPlayhead(0);
+      try { nativeAudio.currentTime = 0; } catch (_) {}
+      updateTimeDisplay(0, currentTrackDuration);
+      updatePlaybackProgressBar(0, currentTrackDuration);
+      if (sheetViewer && sheetViewer.isLoaded) {
+        sheetViewer.syncCursor(0, currentTrackDuration, { bpm: currentBpm });
+      }
+    });
+  }
+
+  btnRewind.addEventListener('click', () => {
+    stopPlayback();
+    pianoRoll.setPlayhead(0);
+    try { nativeAudio.currentTime = 0; } catch (_) {}
+    updateTimeDisplay(0, currentTrackDuration);
+    updatePlaybackProgressBar(0, currentTrackDuration);
+    if (sheetViewer && sheetViewer.isLoaded) {
+      sheetViewer.syncCursor(0, currentTrackDuration, { bpm: currentBpm });
+    }
+  });
+
+  pianoRoll.onSeekCallback = (timeSec) => seekPlayback(timeSec);
+
+  if (playbackScrubberTrack) {
+    const handleScrub = (e) => {
+      const rect = playbackScrubberTrack.getBoundingClientRect();
+      const clientX = e.clientX ?? (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const totalDur = currentTrackDuration || audioStemPlayer.duration || 10;
+      seekPlayback(ratio * totalDur);
+    };
+
+    playbackScrubberTrack.addEventListener('click', handleScrub);
+
+    let isDraggingScrubber = false;
+    playbackScrubberTrack.addEventListener('mousedown', (e) => {
+      isDraggingScrubber = true;
+      handleScrub(e);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (isDraggingScrubber) handleScrub(e);
+    });
+    window.addEventListener('mouseup', () => {
+      isDraggingScrubber = false;
+    });
+
+    playbackScrubberTrack.addEventListener('touchstart', (e) => {
+      isDraggingScrubber = true;
+      handleScrub(e);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (isDraggingScrubber) handleScrub(e);
+    }, { passive: true });
+    window.addEventListener('touchend', () => {
+      isDraggingScrubber = false;
+    });
+  }
 
   volumeSlider.addEventListener('input', () => {
     applyPlaybackModeVolumes();
@@ -1429,6 +1571,7 @@ function initApp() {
       if (result && result.success) {
         currentNotes = pianoRoll.notes;
         invalidateScore();
+        updateChordProgression(currentNotes, { bpm: currentBpm, duration: currentTrackDuration });
         const msg = result.snappedCount > 0
           ? `${result.snappedCount} / ${result.totalCount} -> 1/${result.division}`
           : `1/${result.division}`;
@@ -1443,6 +1586,7 @@ function initApp() {
       if (pianoRoll.undo()) {
         currentNotes = pianoRoll.notes;
         invalidateScore();
+        updateChordProgression(currentNotes, { bpm: currentBpm, duration: currentTrackDuration });
         showToast(t('tool_undo'), 'fa-rotate-left');
         btnUndoNotes.disabled = !pianoRoll.canUndo();
       }
@@ -1455,6 +1599,7 @@ function initApp() {
       if (deleted) {
         currentNotes = pianoRoll.notes;
         invalidateScore();
+        updateChordProgression(currentNotes, { bpm: currentBpm, duration: currentTrackDuration });
         showToast(t('btn_delete'), 'fa-trash-can');
         btnDeleteNote.disabled = true;
         if (btnDeleteLabel) btnDeleteLabel.textContent = t('btn_delete');
@@ -1478,6 +1623,7 @@ function initApp() {
     if (statNotesCount) statNotesCount.textContent = notes.length;
     if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
     updateMixerBadges(notes);
+    updateChordProgression(notes, { bpm: currentBpm, duration: currentTrackDuration });
   };
 
   const transposeActions = [
@@ -1493,6 +1639,7 @@ function initApp() {
         pianoRoll.transpose(semi);
         currentNotes = pianoRoll.notes;
         invalidateScore();
+        updateChordProgression(currentNotes, { bpm: currentBpm, duration: currentTrackDuration });
         showToast(`${semi > 0 ? '+' : ''}${semi} (${label})`, semi > 0 ? 'fa-chevron-up' : 'fa-chevron-down');
         if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
       });
@@ -1526,6 +1673,7 @@ function initApp() {
         pianoRoll.clear();
         currentNotes = [];
         invalidateScore();
+        updateChordProgression([], { bpm: currentBpm, duration: 0 });
         if (statNotesCount) statNotesCount.textContent = '0';
         showToast(t('tip_clear_canvas'), 'fa-rotate-right');
         if (btnUndoNotes) btnUndoNotes.disabled = !pianoRoll.canUndo();
@@ -1568,6 +1716,7 @@ function initApp() {
       );
       isScorePristine = true;
       updatePlaybackBadge();
+      updateChordProgression(currentNotes, { bpm: currentBpm, duration: currentTrackDuration });
       showToast(t('badge_studio_stems'), 'fa-compact-disc');
 
       if (synth.isPlaying) {

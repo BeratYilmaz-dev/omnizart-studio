@@ -414,8 +414,8 @@
           <!-- Volume & A/B Crossfader Controls -->
           <div class="transport-cluster crossfader-cluster" id="crossfaderContainer">
             <span class="crossfader-label" data-i18n="crossfadeOriginal">Original</span>
-            <input type="range" id="crossfaderSlider" class="crossfader-slider" min="0" max="1" step="0.01" value="1" title="A/B Mix: Original vs Stems">
-            <span class="crossfader-label" data-i18n="crossfadeTranscribed">Stems</span>
+            <input type="range" id="crossfaderSlider" class="crossfader-slider" min="0" max="1" step="0.01" value="1" title="A/B Mix: Original vs Transcription">
+            <span class="crossfader-label" data-i18n="crossfadeTranscribed">Transkript</span>
           </div>
 
           <div class="transport-cluster">
@@ -423,6 +423,14 @@
               <i class="fa-solid fa-volume-high volume-icon"></i>
               <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8">
             </div>
+          </div>
+        </div>
+
+        <!-- Interactive DAW Playback Scrubber & Timeline Bar -->
+        <div class="playback-scrubber-container" id="playbackScrubberContainer">
+          <div class="playback-scrubber-track" id="playbackScrubberTrack" title="Seek playback position">
+            <div class="playback-scrubber-fill" id="playbackScrubberFill"></div>
+            <div class="playback-scrubber-handle" id="playbackScrubberHandle"></div>
           </div>
         </div>
 

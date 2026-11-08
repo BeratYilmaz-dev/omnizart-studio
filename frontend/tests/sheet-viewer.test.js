@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SheetViewer } from '../js/sheet-viewer.js';
+import { SheetViewer, formatMusicXmlForDisplay } from '../js/sheet-viewer.js';
 
 function createMockContainer() {
   return {
@@ -124,5 +124,44 @@ describe('Interactive Sheet Music Viewer (SheetViewer)', () => {
     viewer.clear();
     assert.strictEqual(viewer.isLoaded, false);
     assert.strictEqual(viewer.currentMeasure, 0);
+  });
+
+  it('formatMusicXmlForDisplay injects system breaks every 4 measures', () => {
+    const xml = `
+      <score-partwise>
+        <part id="P1">
+          <measure number="1"><note/></measure>
+          <measure number="2"><note/></measure>
+          <measure number="3"><note/></measure>
+          <measure number="4"><note/></measure>
+          <measure number="5"><note/></measure>
+          <measure number="6"><note/></measure>
+        </part>
+      </score-partwise>
+    `;
+    const formatted = formatMusicXmlForDisplay(xml, 4);
+    assert.ok(formatted.includes('<measure number="1"><print new-system="yes"/>'));
+    assert.ok(!formatted.includes('<measure number="2"><print new-system="yes"/>'));
+    assert.ok(formatted.includes('<measure number="5"><print new-system="yes"/>'));
+  });
+
+  it('formatMusicXmlForDisplay strips stems and converts secondary voice rests to forward', () => {
+    const rawXml = `
+      <score-partwise>
+        <part id="P1">
+          <measure number="1">
+            <note><pitch><step>C</step><octave>4</octave></pitch><voice>1</voice><stem>up</stem></note>
+            <backup><duration>4</duration></backup>
+            <note><rest/><duration>2</duration><voice>2</voice></note>
+            <note><pitch><step>E</step><octave>4</octave></pitch><voice>2</voice><stem>down</stem></note>
+          </measure>
+        </part>
+      </score-partwise>
+    `;
+    const formatted = formatMusicXmlForDisplay(rawXml, 4);
+    assert.ok(!formatted.includes('<stem>up</stem>'));
+    assert.ok(!formatted.includes('<stem>down</stem>'));
+    assert.ok(!formatted.includes('<rest/>'));
+    assert.ok(formatted.includes('<forward><duration>2</duration></forward>'));
   });
 });

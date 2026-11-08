@@ -884,19 +884,31 @@ body {
 }
 
 .progress-bar-container {
-  height: 3px;
-  background: var(--bg-base);
-  border-radius: 1.5px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
   overflow: hidden;
   margin-bottom: 22px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .progress-bar-fill {
   height: 100%;
   width: 0%;
-  background: var(--accent-amber);
-  border-radius: 1.5px;
-  transition: width 0.3s ease;
+  background: #f59e0b;
+  border-radius: 999px;
+  box-shadow: none;
+  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+}
+
+.progress-bar-fill::after {
+  display: none;
+}
+
+@keyframes progressShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 .stages-list {
@@ -976,6 +988,7 @@ body {
 .results-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1383,28 +1396,74 @@ body {
   margin-top: 4px;
 }
 
-/* Responsive */
-@media (max-width: 680px) {
-  .mode-cards {
-    grid-template-columns: 1fr;
+/* ==========================================================================
+   Comprehensive Responsive Architecture (Mobile, Tablet, Desktop)
+   ========================================================================== */
+
+@media (max-width: 1024px) {
+  .app-main.daw-wide-mode {
+    max-width: 98vw;
+    padding: 24px 16px 48px;
   }
+  .transport-bar {
+    gap: 8px 10px;
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 768px) {
   .topbar {
     padding: 0 16px;
   }
+  .status-indicator span:not(.status-dot) {
+    display: none;
+  }
   .app-main {
-    padding: 24px 16px 44px;
+    padding: 20px 14px 40px;
   }
   .hero-title {
-    font-size: 28px;
+    font-size: 30px;
   }
   .hero-desc {
     font-size: 13.5px;
   }
   .studio-card {
-    padding: 18px;
+    padding: 16px;
   }
   .dropzone {
-    padding: 36px 14px;
+    padding: 32px 14px;
+  }
+  .results-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .results-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .results-actions button,
+  .results-actions a {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 130px;
+    justify-content: center;
+    text-align: center;
+  }
+  .transport-bar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .transport-cluster {
+    flex-wrap: wrap;
+  }
+  .transport-cluster.crossfader-cluster {
+    width: 100%;
+    justify-content: center;
+  }
+  .crossfader-slider {
+    flex: 1;
+    min-width: 100px;
   }
   .deck-controls-row {
     flex-direction: column;
@@ -1412,5 +1471,52 @@ body {
   }
   .btn-primary-pill {
     width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 540px) {
+  .mode-cards {
+    grid-template-columns: 1fr;
+  }
+  .hero-title {
+    font-size: 24px;
+  }
+  .hero-desc {
+    font-size: 12.5px;
+  }
+  .brand-text {
+    font-size: 14px;
+  }
+  .topbar {
+    padding: 0 12px;
+  }
+  .timecode {
+    min-width: 110px;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .mode-pills {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mode-pill {
+    flex: 1;
+    text-align: center;
+    padding: 5px 6px;
+    font-size: 10px;
+  }
+  .transport-cluster.bpm-cluster {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .results-actions button,
+  .results-actions a {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .tab-pill {
+    padding: 6px 12px;
+    font-size: 12px;
   }
 }

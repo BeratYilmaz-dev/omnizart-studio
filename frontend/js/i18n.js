@@ -108,7 +108,7 @@ export const translations = {
     tabSheetMusic: 'Sheet Music',
     lblChords: 'Chords',
     crossfadeOriginal: 'Original',
-    crossfadeTranscribed: 'Stems',
+    crossfadeTranscribed: 'Transcription',
     tipScoreZoomIn: 'Zoom in score',
     tipScoreZoomOut: 'Zoom out score',
 
@@ -296,7 +296,7 @@ export const translations = {
     tabSheetMusic: 'Notalar',
     lblChords: 'Akorlar',
     crossfadeOriginal: 'Orijinal',
-    crossfadeTranscribed: 'Kanallar',
+    crossfadeTranscribed: 'Transkript',
     tipScoreZoomIn: 'Notayı yakınlaştır',
     tipScoreZoomOut: 'Notayı uzaklaştır',
 

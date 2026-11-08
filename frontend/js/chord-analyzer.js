@@ -26,12 +26,14 @@ export const CHORD_TEMPLATES = [
  * @returns {string} - Note name (e.g., 'C', 'F#')
  */
 export function pitchToNoteName(pitch) {
-  return NOTE_NAMES[((pitch % 12) + 12) % 12];
+  const p = typeof pitch === 'number' ? pitch : parseInt(pitch, 10);
+  if (isNaN(p)) return 'C';
+  return NOTE_NAMES[((p % 12) + 12) % 12];
 }
 
 /**
- * Detect best matching chord from an array of MIDI pitch numbers.
- * @param {number[]} pitches - Array of MIDI note numbers
+ * Detect best matching chord from an array of MIDI pitch numbers or note objects.
+ * @param {Array<number|Object>} pitches - Array of MIDI note numbers or note objects
  * @returns {Object} - Detected chord descriptor
  */
 export function detectChordFromPitches(pitches) {
@@ -45,10 +47,33 @@ export function detectChordFromPitches(pitches) {
     };
   }
 
+  // Safely extract numeric pitches
+  const numericPitches = [];
+  for (const item of pitches) {
+    if (typeof item === 'number' && !isNaN(item)) {
+      numericPitches.push(Math.round(item));
+    } else if (item && typeof item === 'object') {
+      const p = item.pitch ?? item.midi;
+      if (typeof p === 'number' && !isNaN(p)) {
+        numericPitches.push(Math.round(p));
+      }
+    }
+  }
+
+  if (numericPitches.length === 0) {
+    return {
+      symbol: '-',
+      root: null,
+      quality: null,
+      bass: null,
+      confidence: 0,
+    };
+  }
+
   // Find lowest pitch (bass note)
-  let lowestPitch = pitches[0];
-  for (let i = 1; i < pitches.length; i++) {
-    if (pitches[i] < lowestPitch) lowestPitch = pitches[i];
+  let lowestPitch = numericPitches[0];
+  for (let i = 1; i < numericPitches.length; i++) {
+    if (numericPitches[i] < lowestPitch) lowestPitch = numericPitches[i];
   }
   const bassPc = ((lowestPitch % 12) + 12) % 12;
   const bassName = NOTE_NAMES[bassPc];
@@ -56,7 +81,7 @@ export function detectChordFromPitches(pitches) {
   // Build pitch class set and histogram
   const pcSet = new Set();
   const pcCounts = new Array(12).fill(0);
-  for (const p of pitches) {
+  for (const p of numericPitches) {
     const pc = ((p % 12) + 12) % 12;
     pcSet.add(pc);
     pcCounts[pc] += 1;
@@ -132,10 +157,17 @@ export function detectChordFromPitches(pitches) {
 
 /**
  * Slices musical notes into measures and computes the chord progression.
- * @param {Array<Object>} notes - Array of note objects { pitch, startTime, endTime, velocity, track }
- * @param {Object} options - Configuration options { bpm: number, beatsPerBar: number }
+ * @param {Array<Object>} notes - Array of note objects { pitch, start/startTime, end/endTime, duration, velocity, track }
+ * @param {Object} options - Configuration options { bpm: number, beatsPerBar: number, duration: number }
  * @returns {Array<Object>} - Chord progression per measure
  */
+export const noteStart = (n) => (n.startTime ?? n.start ?? n.time ?? 0);
+export const noteEnd = (n) => (
+  n.endTime ??
+  n.end ??
+  (noteStart(n) + (n.duration || n.durationSec || 0.25))
+);
+
 export function analyzeChords(notes, options = {}) {
   if (!notes || notes.length === 0) return [];
 
@@ -147,13 +179,14 @@ export function analyzeChords(notes, options = {}) {
 
   if (pitchedNotes.length === 0) return [];
 
-  const bpm = options.bpm || 120;
-  const beatsPerBar = options.beatsPerBar || 4;
+  const bpm = Math.max(30, options.bpm || 120);
+  const beatsPerBar = Math.max(1, options.beatsPerBar || 4);
   const barDuration = (60 / bpm) * beatsPerBar;
 
-  let maxEndTime = 0;
+  let maxEndTime = options.duration || 0;
   for (const n of pitchedNotes) {
-    if (n.endTime > maxEndTime) maxEndTime = n.endTime;
+    const end = noteEnd(n);
+    if (end > maxEndTime) maxEndTime = end;
   }
 
   const totalBars = Math.max(1, Math.ceil(maxEndTime / barDuration));
@@ -166,7 +199,7 @@ export function analyzeChords(notes, options = {}) {
     // Collect notes sounding in this bar
     const barPitches = [];
     for (const n of pitchedNotes) {
-      if (n.startTime < barEnd && n.endTime > barStart) {
+      if (noteStart(n) < barEnd && noteEnd(n) > barStart) {
         barPitches.push(n.pitch);
       }
     }
@@ -198,7 +231,7 @@ export function extractTempoMap(notes) {
   }
 
   const onsets = notes
-    .map((n) => n.startTime)
+    .map((n) => noteStart(n))
     .filter((t) => typeof t === 'number')
     .sort((a, b) => a - b);
 
@@ -230,3 +263,4 @@ export function extractTempoMap(notes) {
     beatsPerBar: 4,
   };
 }
+

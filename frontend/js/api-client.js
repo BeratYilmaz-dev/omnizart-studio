@@ -182,56 +182,89 @@ export async function createJob(params, fetchFn = fetch) {
  * @param {string} uploadUrl
  * @param {File|Blob} file
  * @param {(pct: number) => void} [onProgress]
+ * @param {number} [maxRetries=3]
  * @returns {Promise<void>}
  */
-export function uploadAudioToR2(uploadUrl, file, onProgress) {
-  return new Promise((resolve, reject) => {
-    // If XMLHttpRequest is available (browser), use it for real upload progress
-    if (typeof XMLHttpRequest !== 'undefined') {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', uploadUrl, true);
-      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+export async function uploadAudioToR2(uploadUrl, file, onProgress, maxRetries = 3) {
+  let attempt = 0;
+  while (attempt < maxRetries) {
+    attempt++;
+    try {
+      await new Promise((resolve, reject) => {
+        // If XMLHttpRequest is available (browser), use it for real upload progress
+        if (typeof XMLHttpRequest !== 'undefined') {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', uploadUrl, true);
+          xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
-      if (xhr.upload && onProgress) {
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable && e.total > 0) {
-            const pct = Math.round((e.loaded / e.total) * 100);
-            onProgress(pct);
+          if (xhr.upload && onProgress) {
+            xhr.upload.onprogress = (e) => {
+              if (e.lengthComputable && e.total > 0) {
+                const pct = Math.round((e.loaded / e.total) * 100);
+                onProgress(pct);
+              }
+            };
           }
-        };
+
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              if (onProgress) onProgress(100);
+              resolve();
+            } else {
+              const err = new Error(`Storage upload failed with status ${xhr.status}: ${xhr.statusText}`);
+              err.status = xhr.status;
+              reject(err);
+            }
+          };
+
+          xhr.onerror = () => {
+            const err = new Error('Network error during file upload to storage.');
+            err.status = 0;
+            reject(err);
+          };
+          xhr.ontimeout = () => {
+            const err = new Error('Upload to storage timed out.');
+            err.status = 408;
+            reject(err);
+          };
+          xhr.send(file);
+          return;
+        }
+
+        // Fallback using standard fetch
+        fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'application/octet-stream' },
+          body: file,
+        })
+          .then((res) => {
+            if (res.ok) {
+              if (onProgress) onProgress(100);
+              resolve();
+            } else {
+              const err = new Error(`Storage upload failed with status ${res.status}`);
+              err.status = res.status;
+              reject(err);
+            }
+          })
+          .catch((err) => {
+            const wrapped = new Error(`Storage upload failed: ${err.message}`);
+            wrapped.status = 0;
+            reject(wrapped);
+          });
+      });
+      return; // Upload succeeded
+    } catch (err) {
+      const status = err.status || 0;
+      const isTransient = status === 0 || (status >= 500 && status <= 504) || status === 408;
+      if (attempt < maxRetries && isTransient) {
+        console.warn(`[uploadAudioToR2] Transient storage upload error (${err.message}). Retrying attempt ${attempt + 1}/${maxRetries}...`);
+        await new Promise((r) => setTimeout(r, attempt * 1000));
+        continue;
       }
-
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          if (onProgress) onProgress(100);
-          resolve();
-        } else {
-          reject(new Error(`Storage upload failed with status ${xhr.status}: ${xhr.statusText}`));
-        }
-      };
-
-      xhr.onerror = () => reject(new Error('Network error during file upload to storage.'));
-      xhr.ontimeout = () => reject(new Error('Upload to storage timed out.'));
-      xhr.send(file);
-      return;
+      throw err;
     }
-
-    // Fallback using standard fetch
-    fetch(uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file
-    })
-      .then((res) => {
-        if (res.ok) {
-          if (onProgress) onProgress(100);
-          resolve();
-        } else {
-          reject(new Error(`Storage upload failed with status ${res.status}`));
-        }
-      })
-      .catch((err) => reject(new Error(`Storage upload failed: ${err.message}`)));
-  });
+  }
 }
 
 /**
