@@ -191,9 +191,6 @@
 
           <!-- Zoom & View Controls -->
           <div class="transport-cluster">
-            <button class="transport-btn-sub active" id="btnToggleBends" title="Toggle Pitch Bend Curves" data-i18n-title="tool_toggle_bends">
-              <i class="fa-solid fa-bezier-curve"></i>
-            </button>
             <button class="transport-btn-sub" id="btnZoomOut" title="Zoom Out (Horizontal)" data-i18n-title="tool_zoom_h_out"><i class="fa-solid fa-minus"></i></button>
             <button class="transport-btn-sub" id="btnZoomIn" title="Zoom In (Horizontal)" data-i18n-title="tool_zoom_h_in"><i class="fa-solid fa-plus"></i></button>
             <button class="transport-btn-sub" id="btnZoomVOut" title="Collapse (Vertical)" data-i18n-title="tool_zoom_v_out"><i class="fa-solid fa-compress"></i></button>
@@ -331,7 +328,6 @@
       const btnTransposeUp = document.getElementById('btnTransposeUp');
       const btnDeleteNote = document.getElementById('btnDeleteNote');
       const btnDeleteLabel = document.getElementById('btnDeleteLabel');
-      const btnToggleBends = document.getElementById('btnToggleBends');
       const btnZoomIn = document.getElementById('btnZoomIn');
       const btnZoomOut = document.getElementById('btnZoomOut');
       const btnZoomVIn = document.getElementById('btnZoomVIn');
@@ -551,14 +547,6 @@
       btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
       if (btnZoomVIn) btnZoomVIn.addEventListener('click', () => pianoRoll.zoomVertical(1));
       if (btnZoomVOut) btnZoomVOut.addEventListener('click', () => pianoRoll.zoomVertical(-1));
-
-      if (btnToggleBends) {
-        btnToggleBends.addEventListener('click', () => {
-          pianoRoll.showPitchBends = !pianoRoll.showPitchBends;
-          btnToggleBends.classList.toggle('active', pianoRoll.showPitchBends);
-          pianoRoll.render();
-        });
-      }
 
       if (btnMetronome) {
         btnMetronome.addEventListener('click', () => {

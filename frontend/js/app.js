@@ -114,7 +114,6 @@ function initApp() {
   const btnTransposeUp = document.getElementById('btnTransposeUp');
   const btnDeleteNote = document.getElementById('btnDeleteNote');
   const btnDeleteLabel = document.getElementById('btnDeleteLabel');
-  const btnToggleBends = document.getElementById('btnToggleBends');
   const btnZoomIn = document.getElementById('btnZoomIn');
   const btnZoomOut = document.getElementById('btnZoomOut');
   const btnZoomVIn = document.getElementById('btnZoomVIn');
@@ -157,16 +156,19 @@ function initApp() {
   const metronome = new MetronomeEngine({ bpm: 120, timeSignature: '4/4' });
   const synth = new StudioSynth();
   const audioStemPlayer = new AudioStemPlayer();
-  const auditionSynth = new AuditionSynth();
+  const auditionSynth = new AuditionSynth(synth.ctx, synth.soundFontEngine);
   const pianoRoll = new PianoRoll(canvas, {
     synth,
     onKeyAudition: (pitch, vel) => {
-      auditionSynth.triggerAttackRelease(pitch, vel, 0.4, currentPreferredInstrument);
+      const activeInst = (keysInstrumentSelect && keysInstrumentSelect.value) || currentPreferredInstrument || synth.preset || 'piano';
+      synth.triggerNote(pitch, vel, 0.45, 'keys', activeInst);
     },
     onNoteAudition: (pitch, vel, track) => {
       const family = track || 'piano';
-      const inst = (family === 'keys' || family === 'piano') ? currentPreferredInstrument : family;
-      auditionSynth.triggerAttackRelease(pitch, vel, 0.45, inst);
+      const activeInst = (family === 'keys' || family === 'piano')
+        ? ((keysInstrumentSelect && keysInstrumentSelect.value) || currentPreferredInstrument || synth.preset || 'piano')
+        : family;
+      synth.triggerNote(pitch, vel, 0.45, family === 'drums' ? 'drums' : 'keys', activeInst);
     },
   });
   const analysisUI = new AnalysisUI({ apiEndpoint: `${getApiBaseUrl()}/api/analyze` });
@@ -473,9 +475,73 @@ function initApp() {
     btnTranscribe.disabled = false;
   }
 
+  let activeTurnstileWidgetId = null;
+  let activeTurnstileSiteKey = null;
+
+  async function initTurnstileWidget() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const container = document.getElementById('turnstileWidget');
+    if (!container) return;
+
+    const metaKey = document.querySelector('meta[name="turnstile-site-key"]')?.getAttribute('content');
+    activeTurnstileSiteKey = metaKey || window.OMNIZART_TURNSTILE_SITE_KEY || null;
+
+    if (!activeTurnstileSiteKey) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/api/config`);
+        if (res.ok) {
+          const cfg = await res.json();
+          if (cfg?.turnstileSiteKey) activeTurnstileSiteKey = cfg.turnstileSiteKey;
+        }
+      } catch (_) {}
+    }
+
+    if (!activeTurnstileSiteKey) return;
+
+    const renderWidget = () => {
+      if (!window.turnstile || typeof window.turnstile.render !== 'function') return false;
+      if (activeTurnstileWidgetId !== null) return true;
+      const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      activeTurnstileWidgetId = window.turnstile.render(container, {
+        sitekey: activeTurnstileSiteKey,
+        theme,
+      });
+      return true;
+    };
+
+    if (!renderWidget()) {
+      let attempts = 0;
+      const timer = setInterval(() => {
+        attempts += 1;
+        if (renderWidget() || attempts >= 40) {
+          clearInterval(timer);
+        }
+      }, 250);
+    }
+  }
+
+  initTurnstileWidget();
+
   // 3. Transcription Job Orchestration
   btnTranscribe.addEventListener('click', async () => {
     if (!currentFile) return;
+
+    const isLocalHost = typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+    let turnstileToken = '';
+    if (typeof window !== 'undefined' && window.turnstile && activeTurnstileWidgetId !== null) {
+      turnstileToken = window.turnstile.getResponse(activeTurnstileWidgetId) || '';
+      if (!turnstileToken) {
+        showToast(t('errTurnstileRequired') || 'Please complete the human verification check.', 'fa-shield-halved');
+        return;
+      }
+    } else if (isLocalHost || !activeTurnstileSiteKey) {
+      turnstileToken = (typeof window !== 'undefined' && window.turnstile?.getResponse?.()) || 'dummy-dev-token';
+    } else {
+      showToast(t('errTurnstileRequired') || 'Please complete the human verification check.', 'fa-shield-halved');
+      return;
+    }
 
     // Switch views to progress
     uploadCard.style.display = 'none';
@@ -494,7 +560,6 @@ function initApp() {
       setStageActive(0);
       updateProgressBar(5);
 
-      const turnstileToken = (typeof window !== 'undefined' && window.turnstile?.getResponse?.()) || 'dummy-dev-token';
       const jobResponse = await createJob({
         filename: currentFile.name,
         sizeBytes: currentFile.size,
@@ -503,6 +568,9 @@ function initApp() {
         preferredInstrument: currentPreferredInstrument,
         turnstileToken
       });
+      if (typeof window !== 'undefined' && window.turnstile && activeTurnstileWidgetId !== null) {
+        try { window.turnstile.reset(activeTurnstileWidgetId); } catch (_) {}
+      }
 
       const { jobId, uploadUrl } = jobResponse;
 
@@ -1646,16 +1714,7 @@ function initApp() {
     }
   });
 
-  // Pitch Bends, Zoom, Clear
-  if (btnToggleBends) {
-    btnToggleBends.addEventListener('click', () => {
-      pianoRoll.showPitchBends = !pianoRoll.showPitchBends;
-      btnToggleBends.classList.toggle('active', pianoRoll.showPitchBends);
-      pianoRoll.render();
-      showToast(t('tool_toggle_bends'), 'fa-wave-square');
-    });
-  }
-
+  // Zoom & Clear
   btnZoomIn.addEventListener('click', () => pianoRoll.zoom(1));
   btnZoomOut.addEventListener('click', () => pianoRoll.zoom(-1));
   if (btnZoomVIn) {

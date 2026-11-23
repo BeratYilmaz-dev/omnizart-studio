@@ -1520,3 +1520,15 @@ body {
     font-size: 12px;
   }
 }
+
+.turnstile-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 12px 0 4px;
+  min-height: 0;
+}
+
+.turnstile-container:not(:empty) {
+  min-height: 65px;
+}

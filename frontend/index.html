@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="css/style.css?v=3.0">
   <link rel="stylesheet" href="css/pianoroll.css?v=3.0">
   <link rel="stylesheet" href="css/analysis.css?v=3.0">
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 </head>
 <body>
 
@@ -194,6 +195,8 @@
                 </button>
               </div>
             </div>
+
+            <div id="turnstileWidget" class="turnstile-container"></div>
 
             <button id="btnTranscribe" class="btn-primary-pill" disabled>
               <span data-i18n="btnTranscribe">Transcribe to MIDI</span>
@@ -401,9 +404,6 @@
 
           <!-- Zoom & View Controls -->
           <div class="transport-cluster">
-            <button class="transport-btn-sub active" id="btnToggleBends" title="Toggle Pitch Bend Curves" data-i18n-title="tool_toggle_bends">
-              <i class="fa-solid fa-bezier-curve"></i>
-            </button>
             <button class="transport-btn-sub" id="btnZoomOut" title="Zoom Out (Horizontal)" data-i18n-title="tool_zoom_h_out"><i class="fa-solid fa-minus"></i></button>
             <button class="transport-btn-sub" id="btnZoomIn" title="Zoom In (Horizontal)" data-i18n-title="tool_zoom_h_in"><i class="fa-solid fa-plus"></i></button>
             <button class="transport-btn-sub" id="btnZoomVOut" title="Collapse (Vertical)" data-i18n-title="tool_zoom_v_out"><i class="fa-solid fa-compress"></i></button>

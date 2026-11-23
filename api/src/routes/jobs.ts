@@ -31,6 +31,7 @@ export interface AppBindings {
   GITHUB_REPO?: string;
   CF_CALLBACK_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
   API_BASE_URL?: string;
   DISABLE_RATE_LIMIT?: string;
   MODAL_WEBHOOK_URL?: string;
@@ -54,7 +55,7 @@ export type AppContext = {
 
 export const jobsRouter = new Hono<AppContext>();
 
-function getClientIp(req: Request): string {
+export function getClientIp(req: Request): string {
   const cfIp = req.headers.get('cf-connecting-ip');
   if (cfIp) return cfIp;
   const xForwardedFor = req.headers.get('x-forwarded-for');
@@ -100,7 +101,7 @@ jobsRouter.post('/', async (c) => {
 
   // 1. Rate limiting check (5 per IP per hour)
   const rateLimitDisabled = c.env?.DISABLE_RATE_LIMIT === 'true';
-  if (!rateLimitDisabled && rateLimiter && !rateLimiter.isAllowed(clientIp)) {
+  if (!rateLimitDisabled && rateLimiter && !(await rateLimiter.isAllowed(clientIp))) {
     return c.json(
       { error: 'Rate limit exceeded: maximum 5 jobs per IP per hour' },
       429
@@ -173,7 +174,7 @@ jobsRouter.post('/', async (c) => {
 
   // Record rate limit hit
   if (!rateLimitDisabled && rateLimiter) {
-    rateLimiter.record(clientIp);
+    await rateLimiter.record(clientIp);
   }
 
   const response: CreateJobResponse = {

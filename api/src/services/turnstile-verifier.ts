@@ -13,9 +13,16 @@ export class TurnstileVerifier implements ITurnstileVerifier {
   }
 
   async verify(token: string, remoteIp?: string): Promise<{ success: boolean; error?: string }> {
-    // Dev token bypass or no secret configured
-    if (!this.secretKey || token === 'dummy-dev-token') {
+    // Only allow dev bypass when no Turnstile secret key is configured
+    if (!this.secretKey) {
       return { success: true };
+    }
+
+    if (!token || token === 'dummy-dev-token') {
+      return {
+        success: false,
+        error: 'Turnstile verification failed: missing or invalid token',
+      };
     }
 
     try {

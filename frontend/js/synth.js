@@ -406,25 +406,31 @@ export class StudioSynth {
   /**
    * Trigger a single note preview (e.g. clicking piano keys or roll notes)
    */
-  triggerNote(pitch, velocity = 80, duration = 0.4, track = 'keys') {
+  triggerNote(pitch, velocity = 80, duration = 0.4, track = 'keys', instrument = null) {
     this.init();
     if (!this.ctx) return;
     if (this.trackState && !this.isTrackAudible(track)) return;
 
+    const requestedInst = (instrument || '').toLowerCase();
     if (this.engineMode === 'soundfont' && this.soundFontEngine) {
-      if (track === 'drums') {
+      if (track === 'drums' || requestedInst === 'drums') {
         return this.soundFontEngine.triggerSampleDrum(pitch, velocity);
       }
-      let inst = track || 'piano';
-      if (track === 'keys' || track === 'piano') {
-        inst = 'acoustic_grand_piano';
-        if (this.preset === 'guitar') inst = 'acoustic_guitar_nylon';
-        else if (this.preset === 'violin') inst = 'violin';
-        else if (this.preset === 'electric_piano') inst = 'electric_piano';
-      } else if (track === 'vocals') {
+      let inst = requestedInst || track || 'piano';
+      const isKeysTrack = track === 'keys' || track === 'piano' || !track;
+      if (isKeysTrack) {
+        const activePreset = (requestedInst && requestedInst !== 'keys' && requestedInst !== 'piano')
+          ? requestedInst
+          : this.preset;
+        if (activePreset === 'guitar') inst = 'acoustic_guitar_nylon';
+        else if (activePreset === 'violin') inst = 'violin';
+        else if (activePreset === 'electric_piano') inst = 'electric_piano';
+        else if (activePreset && activePreset !== 'piano') inst = activePreset;
+        else inst = 'acoustic_grand_piano';
+      } else if (track === 'vocals' || requestedInst === 'vocals') {
         inst = 'choir_aahs';
       }
-      return this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, inst, track);
+      return this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, inst, track === 'drums' ? 'drums' : 'keys');
     }
 
     const now = this.ctx.currentTime;
@@ -1750,7 +1756,9 @@ export class AudioStemPlayer {
  * Models piano, guitar, violin, and synth timbres for piano roll interaction.
  */
 export class AuditionSynth {
-  constructor(audioContext = null) {
+  constructor(audioContext = null, soundFontEngine = null) {
+    this.ctx = null;
+    this.soundFontEngine = soundFontEngine || null;
     if (audioContext) {
       this.ctx = audioContext;
     } else if (typeof window !== 'undefined') {
@@ -1760,14 +1768,15 @@ export class AuditionSynth {
       }
     }
     this.masterGain = null;
-    this.soundFontEngine = null;
     if (this.ctx) {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.5;
       this.masterGain.connect(this.ctx.destination);
-      try {
-        this.soundFontEngine = new SoundFontEngine(this.ctx, this.masterGain);
-      } catch (_) {}
+      if (!this.soundFontEngine) {
+        try {
+          this.soundFontEngine = new SoundFontEngine(this.ctx, this.masterGain);
+        } catch (_) {}
+      }
     }
   }
 
@@ -1781,7 +1790,7 @@ export class AuditionSynth {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  triggerAttackRelease(pitch = 60, velocity = 80, duration = 0.4, instrument = 'piano') {
+  triggerAttackRelease(pitch = 60, velocity = 80, duration = 0.45, instrument = 'piano') {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -1801,15 +1810,16 @@ export class AuditionSynth {
       }
 
       let sfInst = instLower;
-      if (instLower === 'piano') sfInst = 'piano';
-      else if (instLower === 'violin') sfInst = 'strings';
-      else if (instLower === 'guitar') sfInst = 'guitar';
-      else if (instLower === 'choir' || instLower === 'vocal') sfInst = 'vocals';
+      if (instLower === 'piano') sfInst = 'acoustic_grand_piano';
+      else if (instLower === 'violin') sfInst = 'violin';
+      else if (instLower === 'guitar') sfInst = 'acoustic_guitar_nylon';
+      else if (instLower === 'electric_piano') sfInst = 'electric_piano';
+      else if (instLower === 'choir' || instLower === 'vocal') sfInst = 'choir_aahs';
       else {
         sfInst = resolveInstrumentFamily(undefined, false, instLower);
       }
 
-      const voice = this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, sfInst, sfInst);
+      const voice = this.soundFontEngine.triggerSampleNote(pitch, velocity, duration, sfInst, 'keys');
       if (voice) return voice;
     }
 
@@ -1828,35 +1838,60 @@ export class AuditionSynth {
     const inst = (instrument || 'piano').toLowerCase();
 
     if (inst === 'violin' || inst === 'strings') {
-      // Sawtooth with slow attack and warm filter
+      // Warm bowed acoustic violin synthesis with natural 5.5Hz vibrato and soft envelope
       const osc = this.ctx.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = 'triangle';
+      const subOsc = this.ctx.createOscillator ? this.ctx.createOscillator() : null;
+      if (subOsc) subOsc.type = 'sawtooth';
+
+      const lfo = this.ctx.createOscillator ? this.ctx.createOscillator() : null;
+      const lfoGain = this.ctx.createGain ? this.ctx.createGain() : null;
+      if (lfo && lfoGain) {
+        if (lfo.frequency.setValueAtTime) lfo.frequency.setValueAtTime(5.5, now);
+        else lfo.frequency.value = 5.5;
+        if (lfoGain.gain.setValueAtTime) lfoGain.gain.setValueAtTime(5.0, now);
+        else lfoGain.gain.value = 5.0;
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        if (subOsc) lfoGain.connect(subOsc.frequency);
+      }
+
       if (osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(f0, now);
       else osc.frequency.value = f0;
+      if (subOsc) {
+        if (subOsc.frequency.setValueAtTime) subOsc.frequency.setValueAtTime(f0 * 2, now);
+        else subOsc.frequency.value = f0 * 2;
+      }
 
       const filter = this.ctx.createBiquadFilter ? this.ctx.createBiquadFilter() : null;
       if (filter) {
         filter.type = 'lowpass';
-        const cutoff = Math.min(10000, f0 * 4);
+        const cutoff = Math.min(3200, f0 * 2.5);
         if (filter.frequency.setValueAtTime) filter.frequency.setValueAtTime(cutoff, now);
         else filter.frequency.value = cutoff;
         osc.connect(filter);
+        if (subOsc) subOsc.connect(filter);
         filter.connect(noteGain);
       } else {
         osc.connect(noteGain);
+        if (subOsc) subOsc.connect(noteGain);
       }
 
       if (noteGain.gain && noteGain.gain.linearRampToValueAtTime) {
-        noteGain.gain.linearRampToValueAtTime(0.3 * velNorm, now + 0.05);
+        noteGain.gain.linearRampToValueAtTime(0.35 * velNorm, now + 0.05);
         if (noteGain.gain.setTargetAtTime) {
-          noteGain.gain.setTargetAtTime(0, now + duration, 0.08);
+          noteGain.gain.setTargetAtTime(0.0001, now + duration, 0.06);
         } else {
           noteGain.gain.linearRampToValueAtTime(0, now + duration + 0.1);
         }
       }
 
       osc.start(now);
-      osc.stop(now + duration + 0.3);
+      if (subOsc) subOsc.start(now);
+      if (lfo) lfo.start(now);
+      osc.stop(now + duration + 0.25);
+      if (subOsc) subOsc.stop(now + duration + 0.25);
+      if (lfo) lfo.stop(now + duration + 0.25);
     } else if (inst === 'guitar') {
       // Plucked triangle with envelope decay
       const osc = this.ctx.createOscillator();

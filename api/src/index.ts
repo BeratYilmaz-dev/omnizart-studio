@@ -23,6 +23,7 @@ import {
 import {
   type IRateLimiter,
   MemoryRateLimiter,
+  D1RateLimiter,
   NoopRateLimiter,
 } from './services/rate-limiter.ts';
 import { resolveDispatcher } from './services/dispatcher-factory.ts';
@@ -134,10 +135,14 @@ export function createApp(deps?: AppDependencies): Hono<AppContext> {
     }
     c.set('turnstileVerifier', turnstile);
 
-    // 5. IP Rate Limiter
+    // 5. IP Rate Limiter (persistent D1-backed in production, in-memory fallback for local/tests)
     let limiter = deps?.rateLimiter;
     if (!limiter) {
-      limiter = defaultSharedRateLimiter;
+      if (c.env?.DB) {
+        limiter = new D1RateLimiter(c.env.DB, 5, 3600 * 1000);
+      } else {
+        limiter = defaultSharedRateLimiter;
+      }
     }
     c.set('rateLimiter', limiter);
 
@@ -154,6 +159,12 @@ export function createApp(deps?: AppDependencies): Hono<AppContext> {
   );
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
+
+  app.get('/api/config', (c) =>
+    c.json({
+      turnstileSiteKey: c.env?.TURNSTILE_SITE_KEY || null,
+    })
+  );
 
   // Mount API routes
   app.route('/api/jobs', jobsRouter);

@@ -81,6 +81,7 @@ export const translations = {
 
     // Transcribe Button
     btnTranscribe: 'Transcribe to MIDI',
+    errTurnstileRequired: 'Please complete the human verification check before transcribing.',
 
     // Progress Section
     progressTitle: 'Transcribing Audio to MIDI...',
@@ -269,6 +270,7 @@ export const translations = {
 
     // Transcribe Button
     btnTranscribe: "MIDI'ye Dönüştür",
+    errTurnstileRequired: 'Dönüştürmeden önce lütfen insan doğrulamasını tamamlayın.',
 
     // Progress Section
     progressTitle: 'Ses MIDI\'ye Dönüştürülüyor...',
