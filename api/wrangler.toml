@@ -18,6 +18,6 @@ R2_BUCKET_NAME = "omnizart-storage"
 GITHUB_OWNER = "BeratYilmaz-dev"
 GITHUB_REPO = "omnizart-studio"
 # Modal serverless GPU webhook URL is managed securely via `wrangler secret put MODAL_WEBHOOK_URL`
-
+TURNSTILE_SITE_KEY ="0x4AAAAAAF03mcO--rnJGp_E"
 [ai]
 binding = "AI"
